@@ -78,8 +78,10 @@ const dustGeo=new T.BufferGeometry()
 dustGeo.setAttribute('position',new T.Float32BufferAttribute(Array.from({length:2700},(_,i)=>i%3===1?rand()*6:rand()*32-16),3))
 const dust=new T.Points(dustGeo,new T.PointsMaterial({size:.025,color:0xffefab}));scene.add(dust)
 const keys=new Set()
+let sprintTicks = 0
 let cameraYaw=0,pitch=.65,zoom=3.95,drag=false
 function resetTrail() {
+ sprintTicks = 0
  walker = new Walker(0,surface.ground,beetleChoice.value)
  count = 0
  for (const drop of drops) {
@@ -112,12 +114,14 @@ onkeydown=e=>{
  if(e.target===habitat || e.target===beetleChoice)return
  keys.add(e.code)
  if(e.repeat)return
+ if(e.code==='KeyE' && !sprintTicks && !keys.has('KeyS')) sprintTicks = 72
+ if(e.code==='KeyS') sprintTicks = 0
  if(e.code==='KeyF')debug=!debug
  if(e.code==='Space')slow=!slow
  if(e.code==='KeyR') resetTrail()
 }
 onkeyup=e=>keys.delete(e.code)
-onblur=()=>{keys.clear();drag=false}
+onblur=()=>{keys.clear();drag=false;sprintTicks=0}
 onpointerdown=()=>drag=true;onpointerup=()=>drag=false
 onpointermove=e=>{if(drag){cameraYaw-=e.movementX*.006;pitch=T.MathUtils.clamp(pitch+e.movementY*.005,.08,1.42)}}
 onwheel=e=>zoom=T.MathUtils.clamp(zoom*Math.exp(e.deltaY*.001),1.65,6)
@@ -130,7 +134,12 @@ function frame(now){
   const drive=keys.has('KeyW')-keys.has('KeyS')
   const turn=keys.has('KeyA')-keys.has('KeyD')
   const step=1/120
-  if(drive>0)w.walkToward(step,cameraYaw,turn)
+  // Two gait steps per tick double the pace while preserving foot contacts.
+  if(sprintTicks > 0 && !keys.has('KeyS')){
+   w.walkToward(step,cameraYaw,turn/2)
+   w.walkToward(step,cameraYaw + turn*Walker.turnRate*step/2,turn/2)
+   sprintTicks--
+  }else if(drive>0)w.walkToward(step,cameraYaw,turn)
   else w.tick(step,drive,turn)
   cameraYaw+=turn*Walker.turnRate*step
   acc-=step
@@ -161,7 +170,7 @@ function frame(now){
   if(delta.length()<.62){next.visible=false;count++}
  }else label('distance').textContent='Trail complete · R to replay'
  label('score').textContent=count+' / 5'
- label('status').textContent=(slow?'0.22×　':'')+(debug?'Cyan · planted　 Amber · landing　 Out of reach · '+failures:'')
+ label('status').textContent=(sprintTicks?'Sprint　':'')+(slow?'0.22×　':'')+(debug?'Cyan · planted　 Amber · landing　 Out of reach · '+failures:'')
  renderer.render(scene,camera);requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)
