@@ -128,39 +128,142 @@ function drawCues() {
 const element = id => document.getElementById(id)
 const beetleChoice = element('beetle')
 const keys = new Set()
+// `mode` is 'solo' against the computer, 'host' for the player who opened the room and 'guest' for the one who joined.
+// `me` is the fighter this player controls.
+let mode = 'solo', me = 0, remote, playback, sent, lastSent = 0, rounds = 0
 let duel, charging = false, holding = false, dashing = false, slow = false, dragging = false
 let cameraYaw = 0, pitch = .62, zoom = 4.6, time = 0, round
-function restart() {
-  const player = beetleChoice.value
-  duel = new Duel(Bark.ground, [player, player === 'unicorn' ? 'stag' : 'unicorn'])
-  element('jaw-keys').hidden = player === 'unicorn'
+const other = species => species === 'unicorn' ? 'stag' : 'unicorn'
+function restart(first = beetleChoice.value) {
+  duel = new Duel(Bark.ground, [first, other(first)])
+  element('jaw-keys').hidden = duel.species[me] === 'unicorn'
   buildContactView()
+  noticeRound()
+}
+// Each round starts with new walkers and the camera behind the player.
+function noticeRound() {
+  if (round === duel.fighters) return
+  round = duel.fighters
+  rounds++
+  cameraYaw = me * Math.PI
 }
 beetleChoice.onchange = () => { restart(); beetleChoice.blur() }
 restart()
 
+function play(newMode) {
+  mode = newMode
+  me = mode === 'guest' ? 1 : 0
+  slow = dashing = false
+  rounds = 0
+  remote = new RemoteControls()
+  playback = new Playback()
+  remote.lastArrival = playback.lastArrival = performance.now()
+  sent = {order: 0, dashes: 0, drops: 0, dash: [0, 1]}
+  // The room creator picks the beetles.
+  beetleChoice.disabled = mode === 'guest'
+  element('solo-keys').hidden = mode !== 'solo'
+  element('restart-key').hidden = mode === 'guest'
+  restart()
+  // The first snapshot sets up the guest's round, beetles included.
+  if (mode === 'guest') rounds = 0
+}
+
+// The panel under the title opens, joins and leaves rooms.
+const showRoom = (text, {open = false, link = false} = {}) => {
+  element('room-text').textContent = text
+  element('room-choices').hidden = open
+  element('leave').hidden = !open
+  element('copy').hidden = !link
+}
+let roomLink = ''
+const online = new Online({
+  status: text => showRoom(text, {open: true, link: online.role === 'host'}),
+  room: code => {
+    roomLink = location.href.split('#')[0] + '#room=' + code
+    const local = ['localhost', '127.0.0.1'].includes(location.hostname) ? ' This link only works on this computer.' : ''
+    showRoom(`Room ${code}. Send the link or the code to the other player.${local}`, {open: true, link: true})
+  },
+  joined: () => {
+    showRoom('Playing online', {open: true})
+    play(online.role)
+  },
+  message: data => {
+    const now = performance.now()
+    if (mode === 'host' && data.type === 'controls') remote.receive(data, now)
+    if (mode === 'guest' && data.type === 'state') playback.add(data, now)
+  },
+  ended: reason => {
+    history.replaceState(null, '', location.pathname + location.search)
+    showRoom(reason)
+    if (mode !== 'solo') play('solo')
+  }
+})
+element('create').onclick = e => {
+  e.target.blur()
+  online.host()
+  showRoom('Opening a room…', {open: true})
+}
+element('join').onsubmit = e => {
+  e.preventDefault()
+  const code = cleanRoomCode(element('code').value)
+  if (code.length < 5) return showRoom('A room code has 5 letters or digits.')
+  document.activeElement.blur()
+  online.join(code)
+}
+element('copy').onclick = async e => {
+  e.target.blur()
+  try {
+    await navigator.clipboard.writeText(roomLink)
+    e.target.textContent = 'Copied'
+    setTimeout(() => e.target.textContent = 'Copy link', 1500)
+  } catch { showRoom(roomLink, {open: true, link: true}) }
+}
+element('leave').onclick = e => {
+  e.target.blur()
+  online.end('')
+}
+// Tell the other player at once instead of leaving them to wait for the connection to time out.
+addEventListener('pagehide', () => { if (online.role) online.end('') })
+function joinFromLink() {
+  const code = cleanRoomCode(new URLSearchParams(location.hash.slice(1)).get('room') || '')
+  if (code.length === 5) online.join(code)
+}
+addEventListener('hashchange', joinFromLink)
+
+function sendControls(now) {
+  lastSent = now
+  sent.order++
+  online.send({type: 'controls', ...sent, round: playback.snapshots[0]?.round, ...controls(cameraTurn(now)), dash: sent.dash})
+}
+
 onkeydown = e => {
-  if (e.target === beetleChoice) return
+  if (e.target.closest?.('select, input')) return
   if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault()
   keys.add(e.code)
   if (e.repeat) return
   if (e.code === 'Space') dashing = true
   if (e.code === 'KeyF') contactView.visible = !contactView.visible
-  if (e.code === 'KeyT') slow = !slow
-  if (e.code === 'KeyR') restart()
+  // Slow motion would slow the other player too.
+  if (e.code === 'KeyT' && mode === 'solo') slow = !slow
+  if (e.code === 'KeyR' && mode !== 'guest') restart()
 }
 onkeyup = e => keys.delete(e.code)
 onblur = () => {
   keys.clear()
   dragging = charging = holding = false
   // Losing focus is not a release, so it must not launch a charge.
-  duel.fighters[0].windup = 0
+  duel.fighters[me].windup = 0
+  if (mode === 'guest') {
+    sent.drops++
+    // A hidden window draws no more frames, so send this now.
+    sendControls(performance.now())
+  }
 }
 // The left button charges and the right one holds ground. Dragging with any button also turns the camera.
 // Mouse events report each button, even while another is down. On a Mac, Control with a click counts as the right button.
 let holdButton = 2
 onmousedown = e => {
-  if (e.target.closest?.('a, select')) return
+  if (e.target.closest?.('a, select, input, button')) return
   dragging = true
   if (e.button === 2 || e.button === 0 && e.ctrlKey) {
     holding = true
@@ -181,29 +284,76 @@ onpointermove = e => {
 onwheel = e => zoom = THREE.MathUtils.clamp(zoom * Math.exp(e.deltaY * .001), 1.65, 8)
 
 const held = (plus, minus) => keys.has(plus) - keys.has(minus)
+const dashDirection = () => [held('KeyD', 'KeyA'), held('KeyW', 'KeyS')]
+// The camera keeps still during a dash, so A and D pick its direction instead of turning.
+let dashUntil = 0
+const cameraTurn = now => duel.fighters[me].dash || dashing || now < dashUntil ? 0 : held('KeyA', 'KeyD')
+const controls = turn => ({
+  drive: held('KeyW', 'KeyS'), turn, heading: cameraYaw,
+  windup: charging, defend: holding, dash: dashing && dashDirection(),
+  look: {lift: held('ArrowUp', 'ArrowDown'), turn: held('ArrowLeft', 'ArrowRight'), jaw: held('KeyQ', 'KeyC')}
+})
+
+// Run the fight in this browser, for a solo player or a room creator.
+function runFight(dt) {
+  pending += dt
+  const step = 1/120
+  while (pending >= step) {
+    const turn = cameraTurn(0)
+    duel.step(step, controls(turn), mode === 'host' ? remote.next(duel.fighters[1], rounds) : null)
+    dashing = false
+    cameraYaw += turn * Walker.turnRate * step
+    noticeRound()
+    pending -= step
+  }
+}
+
+// Draw the fight that runs in the room creator's browser, and send this player's controls there.
+function followFight(dt, now) {
+  if (dashing) {
+    dashing = false
+    sent.dashes++
+    sent.dash = dashDirection()
+    // The dash shows here only after a round trip, so hold the camera from the key press.
+    const fighter = duel.fighters[me]
+    if (!fighter.dashWait && !fighter.defending) dashUntil = now + duelRules.dash.time * 1000
+  }
+  cameraYaw += cameraTurn(now) * Walker.turnRate * dt
+  const pair = playback.at(now)
+  if (!pair) return
+  const [from, to, share] = pair
+  if (from.round !== rounds) {
+    if (from.species[0] !== duel.species[0]) restart(from.species[0])
+    beetleChoice.value = duel.species[me]
+    rounds = from.round
+    cameraYaw = me * Math.PI
+  }
+  duel.score = from.score
+  duel.winner = from.winner
+  duel.fighters.forEach((fighter, i) => {
+    placeFighter(fighter, from.fighters[i], to.fighters[i], share)
+    placeCapsules(fighter.capsules, fighter.walker)
+  })
+  const [first, second] = duel.fighters
+  duel.contacts = contactView.visible ? findContacts(first.capsules, second.capsules, first.walker.p.clone().sub(second.walker.p).setY(0).normalize()) : []
+}
+
 let previous = performance.now(), pending = 0
 function frame(now) {
   const dt = Math.min(.06, (now - previous) / 1000) * (slow ? .22 : 1)
   previous = now
   time += dt
-  pending += dt
-  const step = 1/120
-  while (pending >= step) {
-    // The camera keeps still during a dash, so A and D pick its direction instead of turning.
-    const turn = duel.fighters[0].dash || dashing ? 0 : held('KeyA', 'KeyD')
-    duel.step(step, {
-      drive: held('KeyW', 'KeyS'), turn, heading: cameraYaw,
-      windup: charging, defend: holding, dash: dashing && [held('KeyD', 'KeyA'), held('KeyW', 'KeyS')],
-      look: {lift: held('ArrowUp', 'ArrowDown'), turn: held('ArrowLeft', 'ArrowRight'), jaw: held('KeyQ', 'KeyC')}
-    })
-    dashing = false
-    cameraYaw += turn * Walker.turnRate * step
-    pending -= step
-  }
-  // Each round starts with new walkers and the camera behind the player.
-  if (round !== duel.fighters) {
-    round = duel.fighters
-    cameraYaw = 0
+  // Stop the fight while nothing arrives from the other player, for example when their window is hidden.
+  const waiting = mode !== 'solo' && now - (mode === 'host' ? remote : playback).lastArrival > 1500
+  if (mode === 'guest') followFight(dt, now)
+  else if (!waiting) runFight(dt)
+  // Fast displays draw more often than the other player needs.
+  if (mode !== 'solo' && now - lastSent > 15) {
+    if (mode === 'guest') sendControls(now)
+    else {
+      lastSent = now
+      online.send(packDuel(duel, now, rounds))
+    }
   }
   duel.fighters.forEach(({walker}, i) => {
     const {body, shell, limbs, feelers} = models[duel.species[i]]
@@ -215,7 +365,7 @@ function frame(now) {
   })
   if (contactView.visible) drawContacts()
 
-  const [player, rival] = duel.fighters.map(f => f.walker)
+  const player = duel.fighters[me].walker, rival = duel.fighters[1 - me].walker
   // Look a little toward the rival so both beetles stay in view.
   const focus = player.p.clone().lerp(rival.p, .3)
   const reach = zoom * Math.cos(pitch)
@@ -225,14 +375,15 @@ function frame(now) {
 
   drawCues()
 
-  const {windup, charge, recovery, broken, defending, held: heldTime, holdWait, dashWait} = duel.fighters[0]
-  element('score').textContent = duel.score.join(' · ')
+  const {windup, charge, recovery, broken, defending, held: heldTime, holdWait, dashWait} = duel.fighters[me]
+  element('score').textContent = [duel.score[me], duel.score[1 - me]].join(' · ')
   element('charge').textContent = broken > 0 ? 'Charge broke' : charge > 0 ? 'Charging' : windup ? 'Strength ' + Math.round(windup * 100) + '%' : recovery > 0 ? 'Catching breath' : 'Hold left mouse to charge'
   element('hold').textContent = defending ? 'Holding ground · ' + (duelRules.hold.time - heldTime).toFixed(1) + ' s' : holdWait > 0 ? 'Hold ready in ' + holdWait.toFixed(1) + ' s' : 'Hold ready'
   element('dash').textContent = dashWait > 0 ? 'Dash recovering' : 'Dash ready'
-  element('banner').textContent = duel.winner === null ? '' : duel.winner === 0 ? 'You win the round' : 'Your rival wins the round'
+  element('banner').textContent = waiting ? 'Waiting for the other player' : duel.winner === null ? '' : duel.winner === me ? 'You win the round' : 'Your rival wins the round'
   element('status').textContent = [slow && '0.22×', contactView.visible && 'Touching parts · ' + duel.contacts.length].filter(Boolean).join('　')
   renderer.render(scene, camera)
   requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)
+joinFromLink()

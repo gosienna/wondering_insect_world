@@ -95,13 +95,14 @@ class Duel {
 
   // Controls hold drive and turn from -1 to 1, a heading to walk toward, look requests,
   // whether the windup and defend buttons are down, and on the step a dash starts its [right, forward] direction.
-  step(dt, playerControls) {
+  // The computer plays the second fighter unless a second player's controls are given.
+  step(dt, playerControls, rivalControls) {
     if (this.winner !== null) {
       this.pause -= dt
       if (this.pause <= 0) this.startRound()
     }
     const rest = {drive: 0, turn: 0, look: {lift: 0, turn: 0, jaw: 0}}
-    const controls = this.winner !== null ? [rest, rest] : [playerControls, this.opponent.think(dt, this)]
+    const controls = this.winner !== null ? [rest, rest] : [playerControls, rivalControls || this.opponent.think(dt, this)]
     this.fighters.forEach((fighter, i) => this.move(fighter, controls[i], dt))
     this.push(dt)
     if (this.winner !== null) return
