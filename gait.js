@@ -148,6 +148,14 @@ class Walker{
   this.topSpeed = 1.38 * .65
   this.p=position.clone();this.yaw=yaw;this.speed=this.spin=0
   this.bodyLift = 0
+  // Extra body height over the usual stance.
+  this.stance = 0
+  // How far the feet stand from the hips, as a share of the usual stance.
+  this.tuck = 1
+  // How far the body has moved forward over its feet. The feet stay around the point it left.
+  this.sway = 0
+  // World velocity added by outside pushes. The feet plan for it, and whoever pushes moves the body.
+  this.drift = new V()
   this.q=new THREE.Quaternion();this.pose(1)
   this.group=0;this.phase=0;this.walking=false
   // Requested and current head movement, each from -1 to 1.
@@ -177,13 +185,18 @@ class Walker{
   this.q.setFromRotationMatrix(new THREE.Matrix4().makeBasis(r,this.normal,back))
   // Bridge narrow cracks so the abdomen clears the neighboring ridges.
   const support = Math.max(h(0,0),h(.23,0),h(-.23,0),h(0,.48),h(0,-.48))
-  this.p.y += (support + this.height - this.p.y) * t
+  this.p.y += (support + this.height + this.stance - this.p.y) * t
  }
  goal(l,lead){
   const a=this.yaw+lead*this.spin
   const v = l.reference.rest.clone().setY(0)
+  if(this.tuck !== 1){
+   const hip = l.reference.hip.clone().setY(0)
+   v.sub(hip).multiplyScalar(this.tuck).add(hip)
+  }
+  v.z += this.sway
   v.applyAxisAngle(up,a)
-  v.add(this.p).addScaledVector(new V(-Math.sin(a),0,-Math.cos(a)),lead*this.speed)
+  v.add(this.p).addScaledVector(new V(-Math.sin(a),0,-Math.cos(a)),lead*this.speed).addScaledVector(this.drift,lead)
   v.x=Math.max(-15.9,Math.min(15.9,v.x));v.z=Math.max(-15.9,Math.min(15.9,v.z))
   v.y=this.ground(v.x,v.z)
   // Reserve reach for the body to move over the planted tripod.
@@ -192,7 +205,7 @@ class Walker{
   const reserve = this.unicorn ? (moving ? .15 : .001) : (moving ? .25 : .09)
   const reach = l.reference.upperLength + l.reference.lowerLength - reserve
   // The long stance also needs reach for where the hip will be when this foot lifts again.
-  const later = hip.clone().addScaledVector(new V(-Math.sin(this.yaw),0,-Math.cos(this.yaw)),2*lead*this.speed)
+  const later = hip.clone().addScaledVector(new V(-Math.sin(this.yaw),0,-Math.cos(this.yaw)),2*lead*this.speed).addScaledVector(this.drift,2*lead)
   const tooFar = () => {
    const ankle = ankleAt(v,l.reference,a,this.ground)
    return ankle.distanceTo(hip)>reach || lead>0 && ankle.distanceTo(later)>reach+reserve-.03
@@ -242,12 +255,12 @@ class Walker{
   for(const l of this.legs)if(l.row===-1)l.mount=neckRig.neckPoint(this.neck,this.neckAngles,l.reference.hip,false)
  }
  static get turnRate(){ return 1.75 }
- walkToward(dt,heading,turn=0){
+ walkToward(dt,heading,turn=0,pace=1){
   // Take the shorter arc and pivot before advancing on sharp turns.
   const delta=heading-this.yaw
   const error=Math.atan2(Math.sin(delta),Math.cos(delta))
   const steer=turn+(6*error-.55*(this.spin-turn*Walker.turnRate))/Walker.turnRate
-  const drive=THREE.MathUtils.smoothstep(Math.cos(error),.87,1)
+  const drive=pace*THREE.MathUtils.smoothstep(Math.cos(error),.87,1)
   this.tick(dt,drive,THREE.MathUtils.clamp(steer,-1,1))
  }
  tick(dt,drive,turn){
@@ -268,7 +281,9 @@ class Walker{
     const turnFraction = Math.abs(this.spin) / Walker.turnRate
     const swingDuration = this.unicorn ? .288 - .034 * turnFraction : .284 - .076 * turnFraction
     // Quicken the first step while accelerating, or the planted feet trail too far.
-    const current = Math.abs(this.speed) / this.topSpeed
+    const pushed = this.drift.lengthSq() > 0
+    const travel = pushed ? this.drift.clone().add(new V(-Math.sin(this.yaw)*this.speed,0,-Math.cos(this.yaw)*this.speed)).length() : Math.abs(this.speed)
+    const current = travel / this.topSpeed
     const pace = current + 3 * Math.max(0, Math.abs(drive) - current)
     this.duration = swingDuration / (1 + .759 * pace + .62 * Math.abs(this.spin))
     for(const l of this.legs)if(l.group===this.group){
@@ -321,4 +336,4 @@ class Walker{
   this.solve()
  }
 }
-if(typeof module!=='undefined')module.exports={Walker,ground,stagMarkers}
+if(typeof module!=='undefined')module.exports={Walker,solveLeg,ground,stagMarkers}
