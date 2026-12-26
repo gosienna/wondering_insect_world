@@ -1,4 +1,4 @@
-function createUnicorn(THREE, model) {
+function createBeetleShell(THREE, model, name, neck) {
   const decode = (text, Type) => new Type(Uint8Array.from(atob(text), byte => byte.charCodeAt(0)).buffer)
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.BufferAttribute(decode(model.position, Float32Array), 3))
@@ -24,8 +24,8 @@ function createUnicorn(THREE, model) {
     clearcoatRoughness: .32,
     side: THREE.DoubleSide
   })
-  const shell = new THREE.Mesh(geometry, material)
-  shell.name = 'Unicorn beetle'
+  const shell = createNeckShell(THREE, geometry, material, neck)
+  shell.name = name
   shell.castShadow = shell.receiveShadow = true
   return shell
 }

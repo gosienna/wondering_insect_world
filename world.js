@@ -35,27 +35,19 @@ const meshes = {}
 let surface, walker
 const cream=mat(0xfff7cc)
 const trail=[[0,-3],[-2,-6],[1,-9],[5,-8],[7,-4]]
-const {body:beetle, feelers, limbs} = createStag(T)
+const {body:beetle, shell:stagShell, feelers, limbs} = createStag(T)
 scene.add(beetle)
 let unicorn
 function changeBeetle() {
  const useUnicorn = beetleChoice.value === 'unicorn'
  if (useUnicorn && !unicorn) {
-  unicorn = createUnicorn(T, unicornModel)
+  unicorn = createBeetleShell(T, unicornModel, 'Unicorn beetle', necks.unicorn)
   scene.add(unicorn)
  }
  beetle.visible = !useUnicorn
+ document.getElementById('jaw-keys').hidden = useUnicorn
  if (unicorn) unicorn.visible = useUnicorn
  if (walker) walker = new Walker(walker.yaw, surface.ground, beetleChoice.value, walker.p)
- // Local Y follows the joint axis. Match the oval profile in Blender.
- const slim = useUnicorn ? .8 : 1
- for (const {thigh, shin, toes} of limbs) {
-  shin.scale.x = useUnicorn ? 1.18 : 1
-  shin.scale.z = useUnicorn ? .65 : 1
-  thigh.scale.x = shin.scale.x * slim
-  thigh.scale.z = shin.scale.z * slim
-  toes.scale.x = toes.scale.z = slim
- }
  document.getElementById('beetle-name').textContent = beetleChoice.selectedOptions[0].textContent
 }
 beetleChoice.onchange = () => { changeBeetle(); beetleChoice.blur() }
@@ -134,6 +126,9 @@ function frame(now){
   const drive=keys.has('KeyW')-keys.has('KeyS')
   const turn=keys.has('KeyA')-keys.has('KeyD')
   const step=1/120
+  w.look.lift=keys.has('ArrowUp')-keys.has('ArrowDown')
+  w.look.turn=keys.has('ArrowLeft')-keys.has('ArrowRight')
+  w.look.jaw=keys.has('KeyQ')-keys.has('KeyC')
   // Two gait steps per tick double the pace while preserving foot contacts.
   if(sprintTicks > 0 && !keys.has('KeyS')){
    w.walkToward(step,cameraYaw,turn/2)
@@ -146,12 +141,12 @@ function frame(now){
  }
  const body = beetle.visible ? beetle : unicorn
  body.position.copy(w.p);body.quaternion.copy(w.q)
+ poseNeck(beetle.visible ? stagShell : unicorn, w.neckAngles)
  feelers.forEach((f,i)=>f.rotation.y=.15*Math.sin(time*4+i*2))
  let failures=0
  w.legs.forEach((l,i)=>{
   const o=limbs[i],swing=w.walking&&l.group===w.group
   poseStagLeg(o, l)
-  if (unicorn?.visible) o.thigh.rotateY(Math.PI / 2)
   o.target.visible=debug;o.target.position.copy(swing?l.to:l.foot)
   o.target.material=swing?amber:cyan
   if(Math.abs(l.joint.distanceTo(l.ankle)-l.reference.lowerLength)>.0001)failures++
@@ -159,9 +154,9 @@ function frame(now){
  dust.position.y=.25*Math.sin(time*.6)
  sun.target.position.copy(w.p);sun.position.copy(w.p).add(new V(9,surface===Sand ? 4 : 5,-3))
  const a=cameraYaw,r=zoom*Math.cos(pitch)
- camera.position.copy(w.p).add(new V(r*Math.sin(a),zoom*Math.sin(pitch),r*Math.cos(a)))
+ camera.position.copy(w.p).add(new V(r*Math.sin(a),zoom*Math.sin(pitch)-w.bodyLift,r*Math.cos(a)))
  camera.position.y=Math.max(camera.position.y,surface.ground(camera.position.x,camera.position.z)+.24)
- camera.lookAt(w.p.x,w.p.y+.16,w.p.z)
+ camera.lookAt(w.p.x,w.p.y-w.bodyLift+.16,w.p.z)
  const next=drops[count]
  if(next){
   const delta=next.position.clone().sub(w.p);delta.y=0
