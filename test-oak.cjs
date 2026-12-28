@@ -5,7 +5,9 @@ const {Walker}=require('./gait.js')
 for(const species of ['stag','unicorn']){
  let frame=oak.base
  const w=new Walker(0,frame.ground,species)
- for(let i=0;i<18200;i++){
+ // Walk straight up the root until the beetle is on the trunk.
+ const onTrunk=()=>frame.p.y>oak.base.p.y+18 && frame.n.z>.9
+ for(let i=0;i<33000 && !onTrunk();i++){
    w.tick(1/120,1,0)
    for(const leg of w.legs){
      assert(Math.abs(leg.joint.distanceTo(leg.ankle)-leg.reference.lowerLength)<1e-5)
@@ -18,7 +20,7 @@ for(const species of ['stag','unicorn']){
    }
  }
  console.log(species,frame.p.toArray(),frame.n.toArray())
- assert(frame.p.y>oak.base.p.y+18 && frame.n.z>.9)
+ assert(onTrunk(),species+' did not reach the trunk')
 }
 const stops=oak.checkpoints()
 assert.equal(stops.length,5)

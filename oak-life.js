@@ -16,7 +16,7 @@ function createOakLife(T,scene){
  const align=d=>new T.Quaternion().setFromUnitVectors(up,d.clone().normalize())
  function barkPoint(f,x,z,offset=0){return f.world(new V(x,f.ground(x,z)+offset,z))}
  function trunkFrame(height,turn=0){
-  const radial=OakSurface.base.p.clone().setY(0).normalize().applyAxisAngle(up,turn)
+  const radial=OakSurface.rootCrest.p.clone().setY(0).normalize().applyAxisAngle(up,turn)
   const trunk=OakSurface.paths[0]
   const i=trunk.findIndex(p=>p[1]>=height)
   const a=trunk[i-1],b=trunk[i],t=(height-a[1])/(b[1]-a[1])
@@ -58,7 +58,7 @@ function createOakLife(T,scene){
  const chamber=new T.Mesh(knot,new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:true}))
  chamber.position.copy(barkPoint(hollow,0,0));chamber.quaternion.copy(hollow.q)
  chamber.castShadow=chamber.receiveShadow=true;scene.add(chamber)
- for(const f of [OakSurface.base,sap,hollow]){
+ for(const f of [OakSurface.rootCrest,sap,hollow]){
   for(let j=0;j<28;j++){
    const x=(random()-.5)*23,z=(random()-.5)*26
    for(let k=0;k<5;k++)stamp(ball,k%2?0x98a080:0x777f63,
@@ -124,7 +124,7 @@ function createOakLife(T,scene){
    const wing=new T.Mesh(leaflet,new T.MeshLambertMaterial({color:0xc0c9b7}))
    wing.scale.set(.11,.012,.045);wing.position.set(side*.09,.035,0);o.add(wing)
   }
-  scene.add(o);return {o,f:[sap,hollow,OakSurface.base][i%3],i}
+  scene.add(o);return {o,f:[sap,hollow,OakSurface.rootCrest][i%3],i}
  })
  const birds=[]
  const wingGeo=new T.BufferGeometry()

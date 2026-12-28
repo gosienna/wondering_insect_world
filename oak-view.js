@@ -38,6 +38,7 @@ function createOakView(T,scene,drawSunShadow){
   return {color:repeatMap(pixels,T.RGBAFormat),
           height:repeatMap(relief,T.RGFormat)}
  })
+ const crust=BarkDetail.createTexture(T)
  function barkMaterial(crown){
   const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.97,side:crown?T.DoubleSide:T.FrontSide})
   material.customProgramCacheKey=()=>crown?'oak-crown':'oak-relief'
@@ -47,9 +48,9 @@ function createOakView(T,scene,drawSunShadow){
     shader.uniforms['albedo'+i]={value:layer.color}
     shader.uniforms['ridge'+i]={value:layer.height}
    })
-   const vary='varying vec3 woodP, woodN;\n'+(crown?'':'varying vec3 barkFinish;\n')
-   shader.vertexShader=vary+(crown?'':'attribute vec3 finish;\n')+shader.vertexShader.replace('#include <begin_vertex>',
-    '#include <begin_vertex>\n woodP = position; woodN = normal;'+(crown?'':' barkFinish = finish;'))
+   const vary='varying vec3 woodP, woodN;\n'+(crown?'':'varying vec3 barkFinish, limbS;\nvarying vec4 limbP, limbA;\n')
+   shader.vertexShader=vary+(crown?'':'attribute vec3 finish, limbSide;\nattribute vec4 limbPos, limbAxis;\n')+shader.vertexShader.replace('#include <begin_vertex>',
+    '#include <begin_vertex>\n woodP = position; woodN = normal;'+(crown?'':' barkFinish = finish; limbP = limbPos; limbA = limbAxis; limbS = limbSide;'))
    shader.fragmentShader=vary+`
     uniform sampler2D barkTex, albedo0, albedo1, albedo2, ridge0, ridge1, ridge2;
     vec4 woodProjection(sampler2D tex,vec3 p,vec3 w){
@@ -72,6 +73,13 @@ function createOakView(T,scene,drawSunShadow){
     vec3 weights=pow(abs(woodN),vec3(5.0));
     weights/=max(.001,dot(weights,vec3(1.0)));
     float fine=projection(woodP/3.4,weights).r;
+    ${crown?'':`
+    // Turn the surface normal into straightened-limb axes: side, along, side.
+    vec3 limbY=normalize(limbA.xyz),limbX=normalize(limbS-limbY*dot(limbS,limbY));
+    mat3 limbAxes=mat3(limbX,limbY,cross(limbY,limbX));
+    vec3 limbWeights=pow(abs(woodN*limbAxes),vec3(5.));
+    limbWeights/=max(.001,dot(limbWeights,vec3(1.)));
+    fine=mix(fine,projection(limbP.xyz/3.4,limbWeights).r,limbP.w);`}
     float coarse=projection(woodP/vec3(19.,35.,19.),weights).g;
     float fleck=projection(woodP/vec3(73.,106.,73.),weights).b;
     float fissure=smoothstep(.11,.67,coarse);
@@ -109,6 +117,7 @@ function createOakView(T,scene,drawSunShadow){
     vec3 slope=dFdx(relief)*a+dFdy(relief)*b;
     normal=normalize(normal-wood*sign(det)*slope/max(abs(det),.00000001));
    `)
+   if(!crown)BarkDetail.install(shader,crust)
   }
   return material
  }
@@ -118,7 +127,7 @@ function createOakView(T,scene,drawSunShadow){
  scene.add(tree,crown)
  const floor=new T.Mesh(new T.CircleGeometry(12500,96),new T.MeshStandardMaterial({color:0x788446}))
  floor.receiveShadow=true
- floor.rotation.x=-Math.PI/2;floor.position.y=-4;scene.add(floor)
+ floor.rotation.x=-Math.PI/2;floor.position.y=OakSurface.soil;scene.add(floor)
  // A soft pool of shade beneath the crown.
  const canvas=document.createElement('canvas');canvas.width=canvas.height=256
  const ctx=canvas.getContext('2d'),gradient=ctx.createRadialGradient(128,128,0,128,128,128)
@@ -139,7 +148,9 @@ function createOakView(T,scene,drawSunShadow){
  function install(layer,mesh){
   const geometry=new T.BufferGeometry()
   for(const name of ['position','color'])geometry.setAttribute(name,new T.BufferAttribute(mesh[name],3))
-  geometry.setAttribute('finish',new T.BufferAttribute(mesh.finish,3))
+  for(const [name,items] of [['finish',3],['limbPos',4],['limbAxis',4],['limbSide',3]]){
+   geometry.setAttribute(name,new T.BufferAttribute(mesh[name],items))
+  }
   geometry.setIndex(new T.BufferAttribute(mesh.index,1))
   if(mesh.normal)geometry.setAttribute('normal',new T.BufferAttribute(mesh.normal,3))
   else geometry.computeVertexNormals()
@@ -198,7 +209,7 @@ function createBarkStream(T,layers,install){
   pending=job
   const coords=center.toArray()
   if(useWorker){
-   if(!worker)worker=new Worker('oak-relief.js?v=34')
+   if(!worker)worker=new Worker('oak-relief.js?v=39')
    worker.onmessage=e=>finish(job,e.data.mesh)
    worker.onerror=()=>{
     if(pending!==job)return

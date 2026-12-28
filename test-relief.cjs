@@ -66,7 +66,7 @@ for(const frame of [B.base,new B.Frame(new THREE.Vector3(0,120,110),new THREE.Ve
 
 // These neighboring points on the starting root used to select different
 // sections of the same limb and produce a 1.34-unit step in the contact height.
-const rootField = B.field(...B.base.p.toArray(), 27)
+const rootField = B.field(...B.rootCrest.p.toArray(), 27)
 const rootHeight = (x, y, z) => B.grain(x, y, z, rootField.nearby)
 assert(Math.abs(rootHeight(-1.71744, 39.65005, 192.83388) -
                 rootHeight(-1.68906, 39.68250, 192.80313)) < .2)
