@@ -65,6 +65,22 @@ for(const species of ["stag","unicorn"]) for(const [habitat,ground] of Object.en
     assert(-w.p.x*Math.sin(heading)-w.p.z*Math.cos(heading)>2)
     assert(Math.abs(w.p.x*Math.cos(heading)-w.p.z*Math.sin(heading))<.08)
   }
+  // Sideways steps keep the heading. A diagonal is no faster than walking straight.
+  for(const [forward,strafe] of [[0,1],[0,-1],[1,1],[-1,-1]]){
+    const w=new Walker(0,ground,species)
+    for(let i=0;i<480;i++){
+      const before=w.legs.map(l=>l.foot.clone())
+      w.walkToward(1/120,0,0,forward,strafe)
+      assert(w.legs.filter((l,j)=>l.foot.equals(before[j])).length>=3)
+      for(const {joint,ankle,hip,reference} of w.legs){
+        assert(Math.abs(joint.distanceTo(ankle)-reference.lowerLength)<1e-6)
+        assert(Math.abs(joint.distanceTo(hip)-reference.upperLength)<1e-6)
+      }
+    }
+    assert(Math.abs(w.yaw)<.01&&w.p.x*strafe>1.2)
+    assert(forward?-w.p.z*forward>1.5:Math.abs(w.p.z)<.05)
+    assert(Math.hypot(w.speed,w.slide)<=w.topSpeed+1e-9)
+  }
   let max=0, slips=0
   for(let seed=1;seed<=12;seed++){
     const w=new Walker(seed*.52,ground,species)
@@ -151,10 +167,9 @@ for (const species of ['stag', 'unicorn']) {
   for (let step = 0; step < 480; step++) {
     const before = walker.legs.map(leg => frame.world(leg.foot))
     walker.tick(1/120, 1, 0)
-    if (Math.hypot(walker.p.x, walker.p.z) > .65) {
-      frame = frame.advance(walker)
-      frameChanges++
-    }
+    const next = frame.follow(walker)
+    if (next !== frame) frameChanges++
+    frame = next
     const planted = walker.legs.filter((leg, i) =>
       frame.world(leg.foot).distanceTo(before[i]) < 1e-6)
     assert(planted.length >= 3, species + ' lost tripod support on the trunk')

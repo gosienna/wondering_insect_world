@@ -89,9 +89,8 @@ dustGeo.setAttribute('position',new T.Float32BufferAttribute(Array.from({length:
 const dust=new T.Points(dustGeo,new T.PointsMaterial({size:.025,color:0xffefab}));rig.add(dust)
 const keys=new Set()
 let sprintTicks = 0
-// Below lowestOrbit the camera stays above the bark and tilts up instead.
-const lowestOrbit=.08
-let cameraYaw=0,pitch=.65,zoom=3.95,drag=false
+let cameraYaw=0,pitch=.58,zoom=3.95,drag=false
+const follow=new ClimbCamera()
 function resetClimb(destination=OakSurface.base) {
  keys.clear();drag=false
  sprintTicks = 0
@@ -99,6 +98,7 @@ function resetClimb(destination=OakSurface.base) {
  surface=destination
  walker = new Walker(0,surface.ground,beetleChoice.value)
  cameraYaw=0;pitch=.58;zoom=3.95
+ follow.reset(surface)
 }
 function setView(value){
  wide=value
@@ -166,7 +166,7 @@ onkeydown=e=>{
 onkeyup=e=>keys.delete(e.code)
 onblur=()=>{keys.clear();drag=false;sprintTicks=0}
 onpointerdown=()=>drag=true;onpointerup=()=>drag=false
-onpointermove=e=>{if(drag&&wide){az-=e.movementX*.006;elevation=T.MathUtils.clamp(elevation+e.movementY*.005,-.12,1.35)}else if(drag){cameraYaw-=e.movementX*.006;pitch=T.MathUtils.clamp(pitch+e.movementY*.005,-1.4,1.5)}}
+onpointermove=e=>{if(drag&&wide){az-=e.movementX*.006;elevation=T.MathUtils.clamp(elevation+e.movementY*.005,-.12,1.35)}else if(drag){cameraYaw-=e.movementX*.006;pitch=T.MathUtils.clamp(pitch+e.movementY*.005,ClimbCamera.lowest,ClimbCamera.highest)}}
 onwheel=e=>wide?range=T.MathUtils.clamp(range*Math.exp(e.deltaY*.001),.32,2):zoom=T.MathUtils.clamp(zoom*Math.exp(e.deltaY*.001),1.65,6)
 const label=id=>document.getElementById(id)
 let prev=performance.now(),acc=0
@@ -186,20 +186,19 @@ function frame(now){
  const w=walker
  while(acc>=1/120){
   const drive=keys.has('KeyW')-keys.has('KeyS')
-  const turn=keys.has('KeyA')-keys.has('KeyD')
+  const strafe=keys.has('KeyD')-keys.has('KeyA')
   const step=1/120
   w.look.lift=keys.has('ArrowUp')-keys.has('ArrowDown')
   w.look.turn=keys.has('ArrowLeft')-keys.has('ArrowRight')
   w.look.jaw=keys.has('KeyQ')-keys.has('KeyC')
   // Two gait steps per tick double the pace while preserving foot contacts.
   if(sprintTicks > 0 && !keys.has('KeyS')){
-   w.walkToward(step,cameraYaw,turn/2)
-   w.walkToward(step,cameraYaw + turn*Walker.turnRate*step/2,turn/2)
+   w.walkToward(step,cameraYaw,0,1,strafe)
+   w.walkToward(step,cameraYaw,0,1,strafe)
    sprintTicks--
-  }else if(drive>0)w.walkToward(step,cameraYaw,turn)
-  else w.tick(step,drive,turn)
-  cameraYaw+=turn*Walker.turnRate*step
-  if(Math.hypot(w.p.x,w.p.z)>.65)surface=surface.advance(w)
+  }else if(drive>0||!drive&&strafe)w.walkToward(step,cameraYaw,0,drive,strafe)
+  else w.tick(step,drive,0,strafe)
+  surface=surface.follow(w)
   acc-=step
  }
  const body = beetle.visible ? beetle : unicorn
@@ -226,27 +225,7 @@ function frame(now){
  oak.update(player,false,dt)
  updateMap(player)
  contactSun.target.position.copy(player);contactSun.position.copy(player).addScaledVector(sunDirection,30)
- const orbit=Math.max(pitch,lowestOrbit)
- const a=cameraYaw,r=zoom*Math.cos(orbit)
- const aim=player.clone().addScaledVector(surface.n,.16-w.bodyLift)
- const offset=new V(r*Math.sin(a),zoom*Math.sin(orbit)-.16,r*Math.cos(a)).applyQuaternion(surface.q)
- const sample=new V()
- for(let i=1;i<=32;i++){
-  sample.copy(aim).addScaledVector(offset,i/32)
-  const gap=surface.field(sample.x,sample.y,sample.z)
-  if(gap<2.15){
-   const base=sample.clone().addScaledVector(OakSurface.normal(sample,surface.field),-gap)
-   if(gap<OakSurface.grain(base.x,base.y,base.z,surface.field.nearby)+.1){
-    offset.multiplyScalar(Math.max(1,i-1)/32);break
-   }
-  }
- }
- camera.position.copy(aim).add(offset)
- camera.up.copy(surface.n)
- // Pivot about the camera itself for the part of the drag past the bark.
- const sight=aim.clone().sub(camera.position)
- const right=sight.clone().cross(surface.n).normalize()
- camera.lookAt(sight.applyAxisAngle(right,orbit-pitch).add(camera.position))
+ follow.update(camera,surface,player,w.bodyLift,{yaw:cameraYaw,pitch,zoom},dt)
  label('hint').textContent='English oak　·　'+(player.y/40).toFixed(2)+' m'
  label('status').textContent=(sprintTicks?'Sprint　':'')+(slow?'0.22×　':'')+(debug?'Cyan · planted　 Amber · landing　 Out of reach · '+failures:'')
  oak.updateLeaves(camera.position,time);renderClimb(scene,camera,camera.position.distanceTo(player));requestAnimationFrame(frame)

@@ -132,11 +132,13 @@ Start after the Phase 7 environment checks pass. Use the movement and traversal 
 
 ### P0 — Core climbing and camera
 
-- [ ] Automatically grip climbable surfaces and move continuously from roots to trunk, across forks and onto branch undersides.
-- [ ] Project camera direction onto the local surface for W. Use S to reverse, A/D to move sideways and E for a short sprint. Allow mouse orbit and scroll zoom.
+- [x] Automatically grip climbable surfaces and move continuously from roots to trunk, across forks and onto branch undersides.
+- [x] Project camera direction onto the local surface for W. Use S to reverse, A/D to move sideways and E for a short sprint. Allow mouse orbit and scroll zoom.
 - [ ] Check each leg for reachable footholds. Keep at least three feet planted during normal tripod walking, reposition unstable feet and align the body with the surface.
-- [ ] Smooth camera rotation across changes in slope. Allow a clear look down toward the forest floor without clipping through bark or flipping at overhangs.
-- [ ] Verify that both beetles can climb from the roots to an upside-down branch and return without losing contact or control.
+  - Three planted feet and body alignment are checked by `test-climb.cjs`. A step shortens to stay within reach, and a standing beetle steps back toward its rest pose. Feet do not search for another landing spot, because missed footholds are part of the maze design in phase 2.
+- [x] Smooth camera rotation across changes in slope. Allow a clear look down toward the forest floor without clipping through bark or flipping at overhangs.
+- [x] Verify that both beetles can climb from the roots to an upside-down branch and return without losing contact or control.
+  - `test-climb.cjs` makes this trip through a tight root crease, up the trunk, under the lowest bough and back. It steers around grooves too steep to cross. The upper fork between the four leaders is not on its route.
 
 ### P1 — Grip, recovery and route choice
 

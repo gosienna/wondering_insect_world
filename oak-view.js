@@ -211,7 +211,7 @@ function createBarkStream(T,layers,install){
   pending=job
   const coords=center.toArray()
   if(useWorker){
-   if(!worker)worker=new Worker('oak-relief.js?v=44')
+   if(!worker)worker=new Worker('oak-relief.js?v=45')
    worker.onmessage=e=>finish(job,e.data.mesh)
    worker.onerror=()=>{
     if(pending!==job)return

@@ -92,7 +92,7 @@ function oakRelief(oak,center,step,level){
  return {position:new Float32Array(point),color:new Float32Array(color),finish:new Float32Array(finish),limbPos:new Float32Array(limbPos),limbAxis:new Float32Array(limbAxis),limbSide:new Float32Array(limbSide),index:new Uint32Array(faces)}
 }
 if(typeof importScripts==='function'){
- importScripts('vendor/three.min.js','assets/oak-paths.js?v=22','assets/oak-height.js?v=4','assets/hollow-shape.js?v=2','oak-surface.js?v=35')
+ importScripts('vendor/three.min.js','assets/oak-paths.js?v=22','assets/oak-height.js?v=4','assets/hollow-shape.js?v=2','oak-surface.js?v=36')
  onmessage=({data:{center,step,level}})=>{
   const mesh=oakRelief(OakSurface,center,step,level)
   // Keep normal generation for the wider patches off the render thread.

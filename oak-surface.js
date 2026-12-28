@@ -348,12 +348,13 @@ const OakSurface = (() => {
   }
   // A transported tangent plane keeps the gait solver in its original local axes.
   class Frame{
-    constructor(point,forward){
+    constructor(point,forward,facing){
       const V=THREE.Vector3
       this.p=point.clone()
       this.field=field(point.x,point.y,point.z,18)
-      for(let i=0;i<5;i++){
-        this.n=normal(this.p,this.field)
+      // With a given facing, drop straight along it so the beetle stays overhead.
+      for(let i=0;i<(facing?9:5);i++){
+        this.n=facing||normal(this.p,this.field)
         this.p.addScaledVector(this.n,-this.field(this.p.x,this.p.y,this.p.z))
       }
       this.r=forward.clone().cross(this.n)
@@ -398,10 +399,27 @@ const OakSurface = (() => {
     }
     world(v){return v.clone().applyQuaternion(this.q).add(this.p)}
     local(v){return v.clone().sub(this.p).applyQuaternion(this.q.clone().invert())}
+    // Average the wood under the whole stance. In a crease the nearest wall can
+    // change in one step, so a single sample would flip the beetle over. Sample
+    // down on the wood, since the space between two walls has no steady normal.
+    facing(p){
+      const foot=p.clone().addScaledVector(this.n,-this.field(p.x,p.y,p.z))
+      const n=normal(foot,this.field).multiplyScalar(2)
+      for(let i=0;i<8;i++){
+        const a=i*Math.PI/4
+        const q=foot.clone().addScaledVector(this.r,1.3*Math.cos(a)).addScaledVector(this.b,1.3*Math.sin(a))
+        n.add(normal(q,this.field))
+      }
+      return n.normalize().add(this.n).normalize()
+    }
+    // Refresh often enough that a tight crease turns the beetle in small steps.
+    follow(w){
+      return Math.hypot(w.p.x,w.p.z)>.3?this.advance(w):this
+    }
     advance(w){
-      const p=this.world(w.p),n=normal(p,this.field)
+      const p=this.world(w.p),n=this.facing(p)
       const turn=new THREE.Quaternion().setFromUnitVectors(this.n,n)
-      const next=new Frame(p,this.b.clone().negate().applyQuaternion(turn))
+      const next=new Frame(p,this.b.clone().negate().applyQuaternion(turn),n)
       const rotation=next.q.clone().invert().multiply(this.q)
       const move=v=>v.copy(next.local(this.world(v)))
       move(w.p)
@@ -412,6 +430,8 @@ const OakSurface = (() => {
         move(l.foot)
         if(l.from){move(l.from);move(l.to)}
       }
+      // A tilted frame can meet a crease wall higher up. Keep the belly clear of it.
+      w.p.y=Math.max(w.p.y,next.ground(w.p.x,w.p.z)+w.height/2)
       w.solve()
       return next
     }

@@ -184,7 +184,9 @@ class Walker{
   this.height = this.unicorn ? .265 : .26
   // Strides are 30% longer at half the original step rate, so top speed is .65 of the original.
   this.topSpeed = 1.38 * .65
-  this.p=position.clone();this.yaw=yaw;this.speed=this.spin=0
+  // A sideways step has less room to reach than a forward stride.
+  this.sideSpeed = this.topSpeed * .6
+  this.p=position.clone();this.yaw=yaw;this.speed=this.slide=this.spin=0
   this.bodyLift = 0
   this.q=new THREE.Quaternion();this.pose(1)
   this.group=0;this.phase=0;this.walking=false
@@ -217,11 +219,16 @@ class Walker{
   const support = Math.max(h(0,0),h(.23,0),h(-.23,0),h(0,.48),h(0,-.48))
   this.p.y += (support + this.height - this.p.y) * t
  }
+ // Movement across the ground at a heading. Slide is positive to the beetle's right.
+ velocity(heading=this.yaw){
+  const s=Math.sin(heading),c=Math.cos(heading)
+  return new V(this.slide*c-this.speed*s,0,-this.speed*c-this.slide*s)
+ }
  goal(l,lead){
   const a=this.yaw+lead*this.spin
   const v = l.reference.rest.clone().setY(0)
   v.applyAxisAngle(up,a)
-  v.add(this.p).addScaledVector(new V(-Math.sin(a),0,-Math.cos(a)),lead*this.speed)
+  v.add(this.p).addScaledVector(this.velocity(a),lead)
   if(!this.ground.unbounded){
    v.x=Math.max(-15.9,Math.min(15.9,v.x));v.z=Math.max(-15.9,Math.min(15.9,v.z))
   }
@@ -238,11 +245,11 @@ class Walker{
  reachExcess(l,heading,lead){
   // Reserve reach for the body to move over the planted tripod.
   const hip = l.mount.clone().applyQuaternion(this.q).add(this.p)
-  const moving = Math.abs(this.speed) + Math.abs(this.spin) > .01
+  const moving = Math.hypot(this.speed,this.slide) + Math.abs(this.spin) > .01
   const reserve = this.unicorn ? (moving ? .15 : .001) : (moving ? .25 : .09)
   const reach = l.reference.upperLength + l.reference.lowerLength - reserve
   // The long stance also needs reach for where the hip will be when this foot lifts again.
-  const later = hip.clone().addScaledVector(new V(-Math.sin(this.yaw),0,-Math.cos(this.yaw)),2*lead*this.speed)
+  const later = hip.clone().addScaledVector(this.velocity(),2*lead)
   return foot => {
    const ankle = tarsusAt(foot,l.reference,heading,this.ground).at(-1)
    const now = ankle.distanceTo(hip)-reach
@@ -308,26 +315,32 @@ class Walker{
   for(const l of this.legs)if(l.row===-1)l.mount=neckRig.neckPoint(this.neck,this.neckAngles,l.reference.hip,false)
  }
  static get turnRate(){ return 1.75 }
- walkToward(dt,heading,turn=0){
+ // Face a heading while walking along it, sideways or both.
+ walkToward(dt,heading,turn=0,forward=1,strafe=0){
   // Take the shorter arc and pivot before advancing on sharp turns.
   const delta=heading-this.yaw
   const error=Math.atan2(Math.sin(delta),Math.cos(delta))
   const steer=turn+(6*error-.55*(this.spin-turn*Walker.turnRate))/Walker.turnRate
   const drive=THREE.MathUtils.smoothstep(Math.cos(error),.87,1)
-  this.tick(dt,drive,THREE.MathUtils.clamp(steer,-1,1))
+  this.tick(dt,drive*forward,THREE.MathUtils.clamp(steer,-1,1),drive*strafe)
  }
- tick(dt,drive,turn){
+ tick(dt,drive,turn,strafe=0){
   this.p.y -= this.bodyLift
+  // A diagonal is no faster than its two directions allow.
+  const push=Math.max(1,Math.hypot(drive,strafe))
+  drive/=push;strafe/=push
   this.speed+=(drive*this.topSpeed-this.speed)*(1-Math.exp(-12*dt))
+  this.slide+=(strafe*this.sideSpeed-this.slide)*(1-Math.exp(-12*dt))
   this.spin+=(turn*Walker.turnRate-this.spin)*(1-Math.exp(-14*dt))
   this.yaw+=this.spin*dt
-  if(this.ground.travelFactor && Math.abs(this.speed)>.00001){
-   const direction=Math.sign(this.speed)
-   const grip=this.ground.travelFactor(this.p.x,this.p.z,-direction*Math.sin(this.yaw),-direction*Math.cos(this.yaw))
-   this.speed=Math.sign(this.speed)*Math.min(Math.abs(this.speed),this.topSpeed*grip)
+  let pace=Math.hypot(this.speed,this.slide)
+  if(this.ground.travelFactor && pace>.00001){
+   const way=this.velocity().divideScalar(pace)
+   const grip=this.ground.travelFactor(this.p.x,this.p.z,way.x,way.z)
+   const limit=Math.min(1,this.topSpeed*grip/pace)
+   this.speed*=limit;this.slide*=limit;pace*=limit
   }
-  this.p.x-=Math.sin(this.yaw)*this.speed*dt
-  this.p.z-=Math.cos(this.yaw)*this.speed*dt
+  this.p.addScaledVector(this.velocity(),dt)
   if(!this.ground.unbounded){
    this.p.x=THREE.MathUtils.clamp(this.p.x,-14.5,14.5)
    this.p.z=THREE.MathUtils.clamp(this.p.z,-14.5,14.5)
@@ -343,9 +356,10 @@ class Walker{
     const turnFraction = Math.abs(this.spin) / Walker.turnRate
     const swingDuration = this.unicorn ? .288 - .034 * turnFraction : .284 - .076 * turnFraction
     // Quicken the first step while accelerating, or the planted feet trail too far.
-    const current = Math.abs(this.speed) / this.topSpeed
-    const pace = current + 3 * Math.max(0, Math.abs(drive) - current)
-    this.duration = swingDuration / (1 + .759 * pace + .62 * Math.abs(this.spin))
+    const current = pace / this.topSpeed
+    const wanted = Math.hypot(drive, strafe*this.sideSpeed/this.topSpeed)
+    const hurry = current + 3 * Math.max(0, wanted - current)
+    this.duration = swingDuration / (1 + .759 * hurry + .62 * Math.abs(this.spin))
     for(const l of this.legs)if(l.group===this.group){
      const lead = this.duration*(this.unicorn ? 1.43 : 1.6)
      l.from = l.foot.clone()
@@ -361,7 +375,7 @@ class Walker{
    const t=this.phase=Math.min(1,this.phase+dt/this.duration),u=t*t*(3-2*t)
    // The body settles at the tripod exchange and rises over the supporting legs.
    const rise = Math.sin(Math.PI * t) ** 2
-   const movement = THREE.MathUtils.clamp(Math.abs(this.speed) / this.topSpeed + .25 * Math.abs(this.spin) / Walker.turnRate, 0, 1)
+   const movement = THREE.MathUtils.clamp(pace / this.topSpeed + .25 * Math.abs(this.spin) / Walker.turnRate, 0, 1)
    this.bodyLift = .026 * movement * rise
    this.p.y += this.bodyLift
    const sway = (this.group === 0 ? 1 : -1) * .0286 * movement * rise
