@@ -1,31 +1,39 @@
 # wondering_insect_world
 
-## Morning dew
+## English oak
 
-Open index.html in a desktop WebGL browser. Three.js r160 is bundled under vendor with its MIT license. No build is needed, and only online fights need a network.
+Open index.html in a desktop WebGL browser. Three.js r160 is bundled under vendor with its MIT license. The game runs offline with no build step.
 
-Sand opens by default. Use the Habitat menu to switch between Sand and Tree bark. Switching restarts the dew trail.
+The game opens on the mature oak exported from the Blender growth study. Drag to orbit and scroll to zoom. Choose a beetle and click Start climbing or press W to begin on an exposed root. Press O to pause and inspect the whole oak, then O again to resume.
 
-Follow the camera-relative directions to collect five drops in order. Hold W to turn and walk toward the center of the view. Tap E to sprint forward at twice the usual pace for 0.6 seconds. S cancels the sprint. Drag while walking to steer, or drag while stopped to look around. S backs up, A/D turn and scrolling zooms. R resets the trail and camera.
+Hold W to turn and walk toward the center of the view. Tap E to sprint forward at twice the usual pace for 0.6 seconds. S cancels the sprint. Drag while walking to steer, or drag while stopped to look around. S backs up, A/D turn and scrolling zooms. R returns you to the starting root and resets the camera.
 
 Hold the up or down arrow to raise or lower the head, and left or right to turn it. The prothorax pitches with the head, and both return to rest on release. For the stag beetle, hold Q to open the jaws or C to close them. The angle limits are at the top of neck.js. Lowering stops where the head would touch the ground.
 
-For contact inspection press F and Space, then drag to a side view. Cyan dots should stay fixed on the ground while amber dots indicate the next footholds. Space toggles 22% speed. Sand ripples and bark furrows share their geometry with the foot contact solver. Fine surface grain is visual only.
+For contact inspection press F and Space, then drag to a side view. Cyan dots should stay fixed on the ground while amber dots indicate the next footholds. Space toggles 22% speed. Three nested grids generate relief around the beetle from the same procedural oak used for foot placement. A background worker updates the grids on HTTP. The offline file version builds them on the main thread. World-space texture projections keep grain and fissures visible on distant wood. Run `node test-relief.cjs` to check the grids for tears at a root, the trunk and a fork.
 
-Run `node test.cjs` to check tripod support, terrain clearance, rigid segment lengths and settling across twelve starting headings on each terrain. See PLAN.md for design and future steps. gait.js owns simulation and world.js handles rendering and input.
+Run `node test-oak.cjs` to verify both beetles cross from the root to the trunk. Run `node test.cjs` to check tripod support, terrain clearance, rigid segment lengths and settling across twelve starting headings on controlled slopes, that swinging feet clear a log and a ledge, and that at least three feet stay anchored in world space as each species climbs the middle trunk. Run `node test-trunk.cjs` to send both beetles down, backward and a full lap each way around the middle trunk. See the [giant tree build plan](plans/GIANT_TREE_BUILD_PLAN.md) for design and future steps. gait.js owns simulation and world.js handles rendering and input.
 
-## Beetle fight
+The amber dot on the tree map tracks the beetle during climbing. Click the map to switch between side and overhead views.
 
-Open fight.html, or follow the link under the title of the walking scene. You fight a computer beetle of the other species on tree bark, and whoever is pushed out of the ring loses the round. W pushes toward the center of the view. Hold the left mouse button to charge up: the body rocks back over its feet while strength builds. Release it to swing forward into the charge. More strength makes the swing bigger and the charge longer and harder, but the hold breaks after 1.2 seconds and loses it all. Hold the right mouse button to hold ground: the beetle drops low, pulls its legs in and cannot walk or turn, but a full charge barely moves it. Holding lasts up to 3 seconds and then needs 3 seconds before the next one. Press Space to dash about half a body length: forward, or in the direction of W, A, S or D. Storing a charge lowers the grip to 0.8, so a beetle is easiest to push then. The computer uses all three moves, and a bar over each beetle shows its stored strength. Dragging with any mouse button turns the camera, so you can aim while charging. T toggles slow motion. The head and jaw keys work as in the walking scene. F shows the contact shapes.
+## Test locations
 
-### Playing a friend online
+Press **T** to enable test mode from either view. Click a destination or press **1** for the root, **2** for a lower branch, **3** for the middle trunk, **4** for the upper trunk or **5** for the treetop. T or Escape closes the menu without moving the beetle.
 
-Choose Play a friend online, then send the link or the room code to the other player. The room creator picks the beetles and can restart. The guest gets the other species. Slow motion is off online, and the fight waits when either window is hidden. Both players need the same version of the page, served from an address they can both open.
+## Editing the spreading oak
 
-The two browsers connect directly over WebRTC. PeerJS 1.5.5, bundled under vendor with its MIT license, introduces them through its free public server. The room creator's browser runs the fight; the guest sends its controls and draws the snapshots it gets back about 50 ms late, so it feels a slight delay. There is no relay server, so some strict networks cannot connect. One can be added in peerOptions in online.js.
+Open `assets/blender/english-oak-curved.blend` at frame 480. The earlier growth study is preserved separately. After restarting Blender, open `tools/oak_panel.py` in the Blender Text Editor and choose Run Script to register the **Oak** tab for this session.
 
-sync.js holds the messages, online.js the connection. Raise syncVersion in sync.js whenever the messages or fight rules change. Run `node test-sync.cjs` to check the messages.
+In the 3D viewport press N and select **Oak**. Set **Trunk leaders** to 2–6 for a divided crown or 1 for a single trunk. The current oak splits at 5 m into four leaders. **Leader spread** sets how far those stems fan out. In the multi-leader layout the five reach sliders control the horizontal distance from a parent stem to a bough tip, with interpolation by branch attachment height. The current base, lower, middle, upper and top settings are 24, 20, 16, 11 and 6 m. Actual lengths vary slightly for asymmetry.
 
-### Files and tests
+Use **Branch curvature** to control sideways sweep and vertical dip. **Bend variation** changes how much individual branches differ, and **Branch seed** reshuffles the bends independently of the roots. Current values are 1.0, 0.56 and 193. Regenerate the shape to apply changes.
 
-contact.js attaches capsules to the shell's joints and finds overlaps between the two beetles. duel.js holds the pushing, the ring and the computer opponent, with the numbers to tune at the top. fight.js draws the scene. Legs do not collide, and beetles cannot yet lift, grip or flip each other. Run `node test-duel.cjs` to check contacts, pushing and whole simulated fights.
+The base diameter is 6 m. Use **Root rise**, **Root thickness** and **Root reach** to adjust the overall flare. **Root variation** sets the differences between roots. Change **Root seed** for another arrangement. The growth curves remain editable at frame 160. Frame 161 onward displays a fused trunk and root mesh. Export rebuilds that mesh from the curves, so make manual edits on the source curves.
+
+Set **Main branches** (8–36) and **Forks per branch** (1–2) and click **Regenerate shape**. Changing any count creates a separate scene and preserves the previous layout. The current canopy uses 26 branches with two forks each. Larger angles from vertical make the lower branches flatter. Regenerating with unchanged counts replaces manual edits to the main curves. Save the Blender file separately to keep changes.
+
+Choose **Export to game** to update the local GLB, climbing paths and visible crown together, then reload the game. The browser uses the two JavaScript assets. Keep the first exposed root intact for spawning.
+
+### Bark relief
+
+The game uses the geometry and material from the Meshy Ancient Bark Ridges sample. See the [oak bark geometry plan](plans/TREE_BARK_GEOMETRY.md) for the Blender preparation, bake command, branch mapping and climbing checks.

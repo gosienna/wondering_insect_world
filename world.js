@@ -9,15 +9,37 @@ function resize(){
  camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()
 }
 onresize=resize;resize()
-scene.background=new T.Color(0xb8c48e)
-scene.fog=new T.FogExp2(0xa9ad87,.066)
-scene.add(new T.HemisphereLight(0xe8f4ff,0x836551,1.32))
-const sun=new T.DirectionalLight(0xffdeb1,3.3)
+scene.background=new T.Color(0xb4def1)
+new T.TextureLoader().load(summerSkyImage, sky=>{
+ sky.mapping=T.EquirectangularReflectionMapping
+ sky.colorSpace=T.SRGBColorSpace
+ scene.background=sky
+})
+const sunDirection=new T.Vector3(.30,.91,-.28).normalize()
+scene.fog=new T.FogExp2(0xc9e3eb,.00015)
+scene.add(new T.HemisphereLight(0xe4f2ff,0x82805b,1.06))
+const sun=new T.DirectionalLight(0xffe5b3,3.1)
 sun.castShadow=true
-Object.assign(sun.shadow.camera,{left:-6,right:6,top:6,bottom:-6,near:.1,far:30})
-sun.shadow.mapSize.set(1536,1536);sun.shadow.normalBias=.008
+// Cache the mature oak's projection so leaves high above the beetle shade
+// the trunk and meadow in both views.
+sun.target.position.set(0,820,0)
+sun.position.copy(sun.target.position).addScaledVector(sunDirection,3200)
+Object.assign(sun.shadow.camera,{left:-1820,right:1820,top:1820,bottom:-1820,near:50,far:5800})
+sun.shadow.camera.updateProjectionMatrix()
+sun.shadow.mapSize.set(2048,2048)
+sun.shadow.normalBias=.32
+sun.shadow.bias=-.00009
+sun.shadow.autoUpdate=false
+sun.shadow.needsUpdate=true
+const contactSun=new T.DirectionalLight(0xffe5b3,.65)
+contactSun.castShadow=true
+Object.assign(contactSun.shadow.camera,{left:-8,right:8,top:8,bottom:-8,near:.1,far:48})
+contactSun.shadow.camera.updateProjectionMatrix()
+contactSun.shadow.mapSize.set(1024,1024)
+contactSun.shadow.normalBias=.012
+scene.add(contactSun,contactSun.target)
 scene.add(sun,sun.target)
-const rim=new T.DirectionalLight(0xb3deff,1.15);rim.position.set(-3,2,-4);scene.add(rim)
+const rim=new T.DirectionalLight(0xc6e6ff,.75);rim.position.set(-3,2,-4);scene.add(rim)
 let seed=43
 function rand(){seed=seed*16807%2147483647;return seed/2147483647}
 const mat=(color,roughness=.62,metalness=0)=>new T.MeshStandardMaterial({color,roughness,metalness})
@@ -28,21 +50,20 @@ function mesh(g,m,parent=scene){
 function oval(parent,m,x,y,z,a,b,c){
  const o=mesh(sphere,m,parent);o.position.set(x,y,z);o.scale.set(a,b,c);return o
 }
-const habitat = document.getElementById('habitat')
-const beetleChoice = document.getElementById('beetle')
-const surfaces = {sand:Sand, bark:Bark}
-const meshes = {}
-let surface, walker
-const cream=mat(0xfff7cc)
-const trail=[[0,-3],[-2,-6],[1,-9],[5,-8],[7,-4]]
+const oak=createOakView(T,scene)
+const updateMap=createTreeMap(OakSurface.paths)
+const rig=new T.Group();scene.add(rig)
+const view=document.getElementById('view')
+const beetleChoice=document.getElementById('beetle')
+let surface=OakSurface.base,walker,wide=true,az=-.39,elevation=.08,range=1
 const {body:beetle, shell:stagShell, feelers, limbs} = createStag(T)
-scene.add(beetle)
+rig.add(beetle)
 let unicorn
 function changeBeetle() {
  const useUnicorn = beetleChoice.value === 'unicorn'
  if (useUnicorn && !unicorn) {
   unicorn = createBeetleShell(T, unicornModel, 'Unicorn beetle', necks.unicorn)
-  scene.add(unicorn)
+  rig.add(unicorn)
  }
  beetle.visible = !useUnicorn
  document.getElementById('jaw-keys').hidden = useUnicorn
@@ -53,74 +74,106 @@ function changeBeetle() {
 beetleChoice.onchange = () => { changeBeetle(); beetleChoice.blur() }
 beetleChoice.onpointerdown = e => e.stopPropagation()
 changeBeetle()
-let count=0,debug=false,slow=false,time=0
+let debug=false,slow=false,time=0
 const cyan=new T.MeshBasicMaterial({color:0x46fff6}),amber=new T.MeshBasicMaterial({color:0xff9c21})
 for (const part of limbs) {
-  scene.add(part.thigh, part.shin, part.toes, part.foot)
-  part.target = oval(scene,cyan,0,0,0,.045,.045,.045)
+  rig.add(part.thigh, part.shin, part.toes, part.foot)
+  part.target = oval(rig,cyan,0,0,0,.045,.045,.045)
 }
-const drops=trail.map(([x,z])=>{
- const g=new T.Group();scene.add(g);g.position.set(x,0,z)
- oval(g,new T.MeshPhysicalMaterial({color:0x82edfd,transparent:true,opacity:.75,roughness:.1,clearcoat:1}),0,0,0,.22,.24,.22)
- oval(g,cream,-.065,.13,.144,.048,.048,.048)
- const ring=mesh(new T.TorusGeometry(.31,.009,8,40),cyan,g);ring.rotation.x=Math.PI/2
- return g
-})
 const dustGeo=new T.BufferGeometry()
 dustGeo.setAttribute('position',new T.Float32BufferAttribute(Array.from({length:2700},(_,i)=>i%3===1?rand()*6:rand()*32-16),3))
-const dust=new T.Points(dustGeo,new T.PointsMaterial({size:.025,color:0xffefab}));scene.add(dust)
+const dust=new T.Points(dustGeo,new T.PointsMaterial({size:.025,color:0xffefab}));rig.add(dust)
 const keys=new Set()
 let sprintTicks = 0
 let cameraYaw=0,pitch=.65,zoom=3.95,drag=false
-function resetTrail() {
+function resetClimb(destination=OakSurface.base) {
+ keys.clear();drag=false
  sprintTicks = 0
+ oak.reset(destination.p)
+ surface=destination
  walker = new Walker(0,surface.ground,beetleChoice.value)
- count = 0
- for (const drop of drops) {
-  drop.visible = true
-  drop.position.y = surface.ground(drop.position.x,drop.position.z)+.23
- }
- cameraYaw=0
- pitch=surface===Sand ? .48 : .65
- zoom=3.95
+ cameraYaw=0;pitch=.58;zoom=3.95
 }
-function changeHabitat() {
- const name = habitat.value
- if (surface) scene.remove(meshes[surface===Sand ? 'sand' : 'bark'])
- surface = surfaces[name]
- meshes[name] ??= surface.createMesh(T)
- scene.add(meshes[name])
- const sandy = surface===Sand
- scene.background.setHex(sandy ? 0xb9def0 : 0xb8c48e)
- scene.fog.color.setHex(sandy ? 0xffe6c4 : 0xa9ad87)
- scene.fog.density = sandy ? .087 : .066
- sun.color.setHex(sandy ? 0xffe1b2 : 0xffdeb1)
- sun.intensity = sandy ? 3.75 : 3.3
- dust.visible = !sandy
- resetTrail()
+function setView(value){
+ wide=value
+ document.body.classList.toggle('wide',wide)
+ view.textContent=wide?'Start climbing　↑':'View whole oak　·　O'
+ view.blur()
+ camera.near=wide?5:.025;camera.far=wide?15000:12500
+ camera.updateProjectionMatrix()
+ scene.fog.color.setHex(0xc9e3eb)
+ scene.fog.density=wide?.000105:.00017
+ rig.visible=!wide
+ contactSun.visible=!wide
+ sun.intensity=wide?3.1:2.45
 }
-habitat.onchange=()=>{ changeHabitat(); habitat.blur() }
-habitat.onpointerdown=e=>e.stopPropagation()
-changeHabitat()
+view.onpointerdown=e=>e.stopPropagation()
+view.onclick=()=>setView(!wide)
+const toggleTest=document.getElementById('toggleTest')
+const stops=document.getElementById('stops')
+const checkpoints=OakSurface.checkpoints()
+function testMode(enabled){
+ stops.hidden=!enabled
+ toggleTest.setAttribute('aria-expanded',String(enabled))
+ toggleTest.blur()
+}
+function jump(stop){
+ resetClimb(stop.frame)
+ setView(false)
+ stops.querySelector(':focus')?.blur()
+}
+document.getElementById('test').onpointerdown=e=>e.stopPropagation()
+toggleTest.onclick=()=>testMode(stops.hidden)
+checkpoints.forEach((stop,i)=>{
+ const button=document.createElement('button')
+ button.textContent=(i+1)+'　'+stop.name
+ const height=document.createElement('b')
+ height.textContent=(stop.frame.p.y/40).toFixed(1)+' m'
+ button.append(height)
+ button.onclick=()=>jump(stop)
+ stops.append(button)
+})
+resetClimb();setView(true)
 onkeydown=e=>{
- if(e.target===habitat || e.target===beetleChoice)return
+ if(e.target===beetleChoice||e.metaKey||e.ctrlKey||e.altKey)return
+ if(e.code==='KeyT'||e.code==='Escape'){
+  if(!e.repeat)testMode(e.code==='KeyT'&&stops.hidden)
+  return
+ }
+ if(!stops.hidden&&/^Digit[1-5]$/.test(e.code)){
+  const stop=checkpoints[Number(e.key)-1]
+  if(stop&&!e.repeat)jump(stop)
+  return
+ }
+ if(e.target.tagName==='BUTTON'&&['Enter','Space'].includes(e.code))return
+ if(e.code==='KeyO'&&!e.repeat)setView(!wide)
+ if(wide && ['KeyW','KeyE','Enter'].includes(e.code))setView(false)
  keys.add(e.code)
  if(e.repeat)return
  if(e.code==='KeyE' && !sprintTicks && !keys.has('KeyS')) sprintTicks = 72
  if(e.code==='KeyS') sprintTicks = 0
  if(e.code==='KeyF')debug=!debug
  if(e.code==='Space')slow=!slow
- if(e.code==='KeyR') resetTrail()
+ if(e.code==='KeyR') resetClimb()
 }
 onkeyup=e=>keys.delete(e.code)
 onblur=()=>{keys.clear();drag=false;sprintTicks=0}
 onpointerdown=()=>drag=true;onpointerup=()=>drag=false
-onpointermove=e=>{if(drag){cameraYaw-=e.movementX*.006;pitch=T.MathUtils.clamp(pitch+e.movementY*.005,.08,1.42)}}
-onwheel=e=>zoom=T.MathUtils.clamp(zoom*Math.exp(e.deltaY*.001),1.65,6)
+onpointermove=e=>{if(drag&&wide){az-=e.movementX*.006;elevation=T.MathUtils.clamp(elevation+e.movementY*.005,-.12,1.35)}else if(drag){cameraYaw-=e.movementX*.006;pitch=T.MathUtils.clamp(pitch+e.movementY*.005,.08,1.42)}}
+onwheel=e=>wide?range=T.MathUtils.clamp(range*Math.exp(e.deltaY*.001),.32,2):zoom=T.MathUtils.clamp(zoom*Math.exp(e.deltaY*.001),1.65,6)
 const label=id=>document.getElementById(id)
 let prev=performance.now(),acc=0
 function frame(now){
  const dt=Math.min(.06,(now-prev)/1000)*(slow?.22:1);prev=now;time+=dt;acc+=dt
+ if(wide){
+  acc=0
+  oak.update(surface.p,true,dt)
+  const distance=range*3050*Math.max(1,1.33/camera.aspect)
+  camera.position.set(Math.sin(az)*distance*Math.cos(elevation),1000+distance*Math.sin(elevation),Math.cos(az)*distance*Math.cos(elevation))
+  camera.up.copy(up);camera.lookAt(0,1000,0)
+  label('status').textContent=''
+  renderer.render(scene,camera);requestAnimationFrame(frame);return
+ }
  const w=walker
  while(acc>=1/120){
   const drive=keys.has('KeyW')-keys.has('KeyS')
@@ -137,6 +190,7 @@ function frame(now){
   }else if(drive>0)w.walkToward(step,cameraYaw,turn)
   else w.tick(step,drive,turn)
   cameraYaw+=turn*Walker.turnRate*step
+  if(Math.hypot(w.p.x,w.p.z)>.65)surface=surface.advance(w)
   acc-=step
  }
  const body = beetle.visible ? beetle : unicorn
@@ -152,19 +206,29 @@ function frame(now){
   if(Math.abs(l.joint.distanceTo(l.ankle)-l.reference.lowerLength)>.0001)failures++
  })
  dust.position.y=.25*Math.sin(time*.6)
- sun.target.position.copy(w.p);sun.position.copy(w.p).add(new V(9,surface===Sand ? 4 : 5,-3))
+ rig.position.copy(surface.p);rig.quaternion.copy(surface.q)
+ const player=surface.world(w.p)
+ oak.update(player,false,dt)
+ updateMap(player)
+ contactSun.target.position.copy(player);contactSun.position.copy(player).addScaledVector(sunDirection,30)
  const a=cameraYaw,r=zoom*Math.cos(pitch)
- camera.position.copy(w.p).add(new V(r*Math.sin(a),zoom*Math.sin(pitch)-w.bodyLift,r*Math.cos(a)))
- camera.position.y=Math.max(camera.position.y,surface.ground(camera.position.x,camera.position.z)+.24)
- camera.lookAt(w.p.x,w.p.y-w.bodyLift+.16,w.p.z)
- const next=drops[count]
- if(next){
-  const delta=next.position.clone().sub(w.p);delta.y=0
-  const angle=Math.atan2(-delta.x,-delta.z)-cameraYaw
-  label('distance').textContent=Math.cos(angle)>.97?'Straight ahead':Math.sin(angle)>0?'↶ Turn left':'Turn right ↷'
-  if(delta.length()<.62){next.visible=false;count++}
- }else label('distance').textContent='Trail complete · R to replay'
- label('score').textContent=count+' / 5'
+ const aim=player.clone().addScaledVector(surface.n,.16-w.bodyLift)
+ const offset=new V(r*Math.sin(a),zoom*Math.sin(pitch)-.16,r*Math.cos(a)).applyQuaternion(surface.q)
+ const sample=new V()
+ for(let i=1;i<=32;i++){
+  sample.copy(aim).addScaledVector(offset,i/32)
+  const gap=surface.field(sample.x,sample.y,sample.z)
+  if(gap<2.15){
+   const base=sample.clone().addScaledVector(OakSurface.normal(sample,surface.field),-gap)
+   if(gap<OakSurface.grain(base.x,base.y,base.z,surface.field.nearby)+.1){
+    offset.multiplyScalar(Math.max(1,i-1)/32);break
+   }
+  }
+ }
+ camera.position.copy(aim).add(offset)
+ camera.up.copy(surface.n)
+ camera.lookAt(aim)
+ label('hint').textContent='English oak　·　'+(player.y/40).toFixed(2)+' m'
  label('status').textContent=(sprintTicks?'Sprint　':'')+(slow?'0.22×　':'')+(debug?'Cyan · planted　 Amber · landing　 Out of reach · '+failures:'')
  renderer.render(scene,camera);requestAnimationFrame(frame)
 }

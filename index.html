@@ -1,21 +1,53 @@
 <!doctype html>
 <meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Wondering Insect · Morning dew</title>
+<title>Wondering Insect · English oak</title>
 <style>
 body{margin:0;background:#142515;color:ivory;font:14px system-ui;overflow:hidden;user-select:none}
 canvas{display:block;cursor:grab;touch-action:none}
-header,footer,aside{position:absolute;pointer-events:none;text-shadow:0 2px 6px #142412;z-index:1}
+header,footer{position:absolute;pointer-events:none;text-shadow:0 2px 6px #142412;z-index:1}
 header{top:5%;left:4%}small{letter-spacing:.25em;color:#fff1ad;font-weight:600}
 h1{font:italic 36px Georgia;margin:7px 0}
-aside{right:4%;top:5%;text-align:right}footer{bottom:4%;width:100%;text-align:center;font-size:13px;line-height:2}
+footer{bottom:4%;width:100%;text-align:center;font-size:13px;line-height:2}
 span{display:inline-block;background:#102317ba;padding:5px 12px;border:1px solid #ffffff40;border-radius:24px}
 #jaw-keys{font-weight:inherit}#status{color:#ffefac}
 select{pointer-events:auto;background:#271f18b8;color:white;border:1px solid #ffffff88;border-radius:6px;padding:5px 7px;cursor:pointer;font:600 13px system-ui}
-header a{color:#fff1ad;pointer-events:auto}
 header small{letter-spacing:.13em;text-transform:uppercase}
-header,aside{filter:drop-shadow(0 1px 4px #32201499)}
+header{filter:drop-shadow(0 1px 4px #32201499)}
 </style>
-<header><small><label for="habitat">Habitat</label> <select id="habitat"><option value="sand">Sand</option><option value="bark">Tree bark</option></select> <label for="beetle">Beetle</label> <select id="beetle"><option value="stag">Stag beetle</option><option value="unicorn" selected>Unicorn beetle</option></select></small><h1 id="beetle-name">Stag beetle</h1>Follow the morning dew<br><a href="fight.html">Beetle fight</a></header>
-<aside><small>DEW COLLECTED</small><h1 id="score">0 / 5</h1><div id="distance"></div></aside>
-<footer><div id="status"></div><span>W　Forward　 ·　 E　Sprint　 ·　 S　Back　 ·　 A D　Turn　 ·　 ↑ ↓　Head lift / lower　 ·　 ← →　Head turn　 ·　 <b id="jaw-keys" hidden>Q C　Jaws open / close　 ·　 </b>Drag　Orbit　 ·　 Scroll　Zoom　 ·　 F　Feet　 ·　 Space　Slow　 ·　 R　Reset</span></footer>
-<script src="vendor/three.min.js"></script><script src="bark.js"></script><script src="sand.js"></script><script src="neck.js?v=2"></script><script src="gait.js?v=18"></script><script src="assets/stag-model.js?v=2"></script><script src="stag.js?v=5"></script><script src="assets/unicorn-model.js"></script><script src="unicorn.js?v=3"></script><script src="world.js?v=6"></script>
+<style>
+#view{position:absolute;bottom:12%;left:50%;transform:translateX(-50%);padding:12px 24px;background:#193825;color:#fffde0;border:1px solid #ffffff90;border-radius:50px;font:600 15px system-ui;cursor:pointer;z-index:2}
+#view:hover{background:#305337}
+body.wide #view{bottom:12%;left:4%;transform:none}body.wide footer{text-align:left;left:4%;width:92%}body:not(.wide) #view{left:4%;transform:none;top:21%;bottom:auto;font-size:12px;padding:7px 13px}
+.wide #play,.wide #beetle-name,.wide #hint,body:not(.wide) #intro,body:not(.wide) #widehelp{display:none}
+#intro h1{font-size:clamp(32px,4.5vw,66px)}#intro{color:#fffbe7}
+footer span{max-width:93%}
+#test{position:absolute;right:4%;top:5%;z-index:3;text-align:right}
+#test button{font:600 13px system-ui;color:ivory;background:#12261ee6;border:1px solid #ffffff60;border-radius:18px;padding:8px 14px;cursor:pointer}
+#test button:hover,#test button[aria-expanded=true]{background:#456439}
+#stops{margin-top:8px;background:#12261eef;border-radius:14px;padding:8px;border:1px solid #ffffff40}
+#stops button{display:flex;gap:20px;justify-content:space-between;width:100%;border:0;background:transparent;border-radius:8px}
+#stops button:hover,#stops button:focus-visible{background:#426341}
+#tree-map{position:absolute;z-index:2;right:4%;bottom:max(15%,92px);width:clamp(138px,21vh,200px);border:1px solid #f0f9cd50;border-radius:17px;background:#0c201ce0;box-shadow:0 4px 20px #07150b30;color:ivory;padding:0;cursor:pointer;overflow:hidden}
+.wide #tree-map{display:none}
+#tree-map:hover{border-color:#fff1ad}
+#tree-map canvas{width:100%;height:auto;cursor:pointer}
+#tree-map span{display:block;position:relative;background:none;border:0;padding:0}
+#tree-map strong{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-top:1px solid #ffffff25;font:600 12px system-ui;font-variant-numeric:tabular-nums}
+#tree-map small{font-size:9px;letter-spacing:.08em}
+#map-marker{position:absolute;transform:translate(-50%,-50%);width:9px;height:9px;background:#ffab29;border:2px solid white;border-radius:50%;box-shadow:0 0 0 2px #412508,0 0 0 6px #ffae324a,0 0 13px #ffad39}
+@media(max-height:600px){#tree-map{bottom:90px;width:132px}#test:has(#toggleTest[aria-expanded=true])~#tree-map{right:auto;left:4%}}
+#stops b{color:#f4e8ad;font-weight:500}
+</style>
+<body class="wide">
+<header><div id="intro"><small>Wondering Insect · 01</small><h1>English oak</h1><i>Quercus robur　·　50 m</i><br><br></div><small><label for="beetle">Beetle</label> <select id="beetle"><option value="stag">Stag beetle</option><option value="unicorn" selected>Unicorn beetle</option></select></small><h1 id="beetle-name">Stag beetle</h1><div id="hint">English oak</div></header>
+<nav id="test" aria-label="Test locations">
+<button id="toggleTest" aria-expanded="false" aria-controls="stops">Test mode · T</button>
+<div id="stops" hidden></div>
+</nav>
+<button id="tree-map" aria-label="Beetle location on oak. Switch between side and top views">
+ <span><canvas id="map-art" width="576" height="522"></canvas><i id="map-marker"></i></span>
+ <strong><small id="map-view">SIDE VIEW</small><output id="map-height" aria-live="off"></output></strong>
+</button>
+<button id="view">Start climbing　↑</button>
+<footer><span id="widehelp">Drag to orbit　 ·　 Scroll to zoom　 ·　 W to climb</span><div id="status"></div><span id="play">W　Forward　 ·　 E　Sprint　 ·　 S　Back　 ·　 A D　Turn　 ·　 ↑ ↓　Head lift / lower　 ·　 ← →　Head turn　 ·　 <b id="jaw-keys" hidden>Q C　Jaws open / close　 ·　 </b>Drag　Orbit　 ·　 Scroll　Zoom　 ·　 F　Feet　 ·　 Space　Slow　 ·　 R　Reset</span></footer>
+<script src="vendor/three.min.js"></script><script src="assets/oak-paths.js?v=15"></script><script src="assets/oak-crown.js?v=15"></script><script src="assets/oak-height.js?v=4"></script><script src="oak-surface.js?v=24"></script><script src="oak-relief.js?v=26"></script><script src="assets/meadow-oaks.js?v=2"></script><script src="oak-view.js?v=34"></script><script src="neck.js?v=2"></script><script src="gait.js?v=26"></script><script src="assets/stag-model.js?v=2"></script><script src="stag.js?v=7"></script><script src="assets/unicorn-model.js"></script><script src="unicorn.js?v=3"></script><script src="minimap.js"></script><script src="assets/summer-sky.js"></script><script src="world.js?v=20"></script>

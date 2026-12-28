@@ -1,0 +1,312 @@
+// One unit is 2.5 cm. Shared by the worker, collision solver and tests.
+const OakSurface = (() => {
+  const clamp = value => Math.max(0, Math.min(1, value))
+  const smooth = t => t * t * (3 - 2 * t)
+  function hash(x, y) {
+    let bits = Math.imul(x, 374761393) + Math.imul(y, 668265263)
+    bits = Math.imul(bits ^ (bits >>> 13), 1274126177)
+    return ((bits ^ (bits >>> 16)) >>> 0) / 4294967296
+  }
+  function noise(x, y) {
+    const i = Math.floor(x), j = Math.floor(y)
+    const u = smooth(x - i), v = smooth(y - j)
+    return (1-v) * ((1-u)*hash(i,j) + u*hash(i+1,j))
+         + v * ((1-u)*hash(i,j+1) + u*hash(i+1,j+1))
+  }
+  // Distance to a boundary between two neighboring bark plates.
+  function plate(x, z) {
+    let first = Infinity, second = Infinity
+    for (let i = Math.floor(x)-1; i <= Math.floor(x)+1; i++) {
+      for (let j = Math.floor(z)-1; j <= Math.floor(z)+1; j++) {
+        const dx = x - i - .16 - .68 * hash(i, j)
+        const dz = z - j - .16 - .68 * hash(j+113, i)
+        const d = dx*dx + dz*dz
+        if (d < first) {
+          second = first
+          first = d
+        } else if (d < second) second = d
+      }
+    }
+    return Math.sqrt(second) - Math.sqrt(first)
+  }
+  // Seamless fine grain for close views, generated locally for offline play.
+  function createGrain(T) {
+    const size = 1024
+    const data = new Uint8Array(size*size*4)
+    function tile(u,v,width,height) {
+      const x = u*width, y = v*height
+      const i = Math.floor(x), j = Math.floor(y)
+      const a = smooth(x-i), b = smooth(y-j)
+      const left = i%width, right = (i+1)%width
+      const top = j%height, bottom = (j+1)%height
+      return (1-b)*((1-a)*hash(left,top)+a*hash(right,top))
+           + b*((1-a)*hash(left,bottom)+a*hash(right,bottom))
+    }
+    for(let j=0; j<size; j++) {
+      for(let i=0; i<size; i++) {
+        const u = i/size, v = j/size
+        const fiber = u + .027*tile(u,v,9,7) + .006*tile(u,v,46,25)
+        const flake = tile(fiber,v,30,6)
+        const split = Math.abs(tile(fiber,v,42,9)-.5)
+        const streak = tile(fiber,v,125,22)
+        const speckle = tile(fiber,v,340,166)
+        const cuts = Math.max(0,1-split*22) * smooth(flake)
+        const splitFiber = Math.abs(tile(fiber,v,83,12)-.5)
+        const sliver = Math.max(0,1-splitFiber*12) * smooth(1-flake)
+        const value = clamp(.085 + .22*flake + .38*streak + .35*speckle
+          + .34*hash(i,j) - .73*cuts - .68*sliver)
+        const index = 4*(j*size+i)
+        // Separate the fine albedo from softly bevelled, elongated fissures.
+        const vein = fiber + .022*tile(fiber,v,17,9)
+        const crack = Math.abs(tile(vein,v,16,6)-.5)
+        const ridge = smooth(clamp(crack*9))
+        data[index] = Math.round(255*value)
+        data[index+1] = Math.round(255*(.6*ridge+.28*flake+.12*streak))
+        data[index+2] = Math.round(255*tile(u,v,8,6))
+        data[index+3] = 255
+      }
+    }
+    const texture = new T.DataTexture(data,size,size)
+    texture.generateMipmaps = true
+    texture.magFilter = T.LinearFilter
+    texture.minFilter = T.LinearMipmapLinearFilter
+    texture.needsUpdate = true
+    return texture
+  }
+  const paths=(typeof module==='undefined'?oakPaths:require('./assets/oak-paths.js')).map(path=>path.map(p=>p.map(v=>v*40)))
+  // Grow the terminal fork from the exported leader, even after a Blender re-export.
+  const crown=[]
+  const leader=paths[0], tip=leader.at(-1), below=leader.at(-2)
+  for(let i=0;i<8;i++){
+    const t=i<3?0:(i-2)*.145
+    const [x,y,z]=tip.map((v,k)=>v+(below[k]-v)*t)
+    const a=Math.PI+i*2.094+(i<3?0:i*.71)
+    const reach=i<3?42+hash(i,5)*22:82+hash(i,6)*52
+    const rise=i<3?10+hash(i,7)*18:22+hash(i,8)*30
+    const bend=(hash(i,9)-.5)*.85
+    const arm=[]
+    for(let j=0;j<=8;j++){
+      const u=j/8, angle=a+bend*u+.09*Math.sin(u*6+i)*u
+      const h=rise*u*u+1.6*Math.sin(u*6)
+      arm.push([x+Math.sin(angle)*reach*u,y+h,z+Math.cos(angle)*reach*u,
+                (i<3?5.6:6.7)*(1-u)+.65])
+    }
+    crown.push(arm)
+  }
+  paths.push(...crown)
+  // Smooth unions of tapered capsules allow traversal through branch junctions.
+  const segments=[]
+  for(const path of paths){
+    const start=path[0],end=path.at(-1)
+    const axis=end.slice(0,3).map((v,k)=>v-start[k])
+    const length=Math.hypot(...axis)
+    const [ax,ay,az]=axis.map(v=>v/length)
+    // A stable radial frame keeps the same seam along each limb.
+    const side=Math.abs(ay)<.9?[az,0,-ax]:[0,-az,ay]
+    const norm=Math.hypot(...side)
+    const [sx,sy,sz]=side.map(v=>v/norm)
+    const tx=ay*sz-az*sy,ty=az*sx-ax*sz,tz=ax*sy-ay*sx
+    const wraps=2*Math.max(1,Math.round(path[Math.floor(path.length*.5)][3]*Math.PI/16))
+    let along=hash(segments.length,32)*16
+    const frame={sx,sy,sz,tx,ty,tz,wraps}
+    for(let i=1;i<path.length;i++){
+      const [x,y,z,r]=path[i-1], [u,v,w,s]=path[i]
+      const a=u-x,b=v-y,c=w-z,len=Math.hypot(a,b,c)
+      if(len<1e-8)continue
+      segments.push({x,y,z,r,a,b,c,inv:1/(len*len),dr:s-r,len,along,frame})
+      along+=len
+    }
+  }
+  function distance(seg,x,y,z){
+    const a=x-seg.x,b=y-seg.y,c=z-seg.z
+    const t=clamp((a*seg.a+b*seg.b+c*seg.c)*seg.inv)
+    return Math.sqrt((a-t*seg.a)**2+(b-t*seg.b)**2+(c-t*seg.c)**2)-seg.r-seg.dr*t
+  }
+  function field(x,y,z,range=10){
+    const nearby=segments.filter(s=>distance(s,x,y,z)<range+9)
+    const sample=(x,y,z)=>{
+      let d=1e5
+      for(const s of nearby){
+        const b=distance(s,x,y,z), k=5
+        const h=Math.max(k-Math.abs(d-b),0)
+        d=Math.min(d,b)-h*h/(4*k)
+      }
+      return d
+    }
+    sample.nearby=nearby
+    return sample
+  }
+  // Sample on the smooth wood, before displacement. Otherwise steep walls
+  // feed back into the noise coordinates and shift a crack under a planted foot.
+  const atlas=typeof module==='undefined'?{oakHeight,oakBarkColor,oakBarkDetail}:require('./assets/oak-height.js')
+  const {oakHeight:heights,oakBarkColor:barkColor,oakBarkDetail:barkDetail}=atlas
+  const size=224,tileWidth=16
+  function layerMix(x,y,z){
+    const elevation=y/40+.55*Math.sin(.013*x+.009*z)+.3*Math.sin(.007*z-.004*x)
+    return smooth(clamp((elevation-7.5)/5))+smooth(clamp((elevation-32.5)/5))
+  }
+  function sampleTile(data,x,y,channels=1,channel=0,layer=0){
+    channel+=layer*size*size*channels
+    x=x*224-.5
+    y=y*224-.5
+    const i=Math.floor(x),j=Math.floor(y),a=x-i,b=y-j
+    const col=i-size*Math.floor(i/size),next=(col+1)%size
+    const row=(j-size*Math.floor(j/size))*size,below=(row+size)%(size*size)
+    return ((1-b)*((1-a)*data[(row+col)*channels+channel]+a*data[(row+next)*channels+channel])
+           +b*((1-a)*data[(below+col)*channels+channel]+a*data[(below+next)*channels+channel]))/255
+  }
+  function grain(x,y,z,nearby,material){
+    // Adjacent tapered segments can tie well away from their common endpoint.
+    // Include both projections there so a small step cannot switch UVs abruptly.
+    const blendWidth=3.5
+    let nearest=Infinity
+    for(const s of nearby)nearest=Math.min(nearest,distance(s,x,y,z))
+    if(!Number.isFinite(nearest))return .18
+    let total=0,height=0
+    for(const s of nearby){
+      const dx=x-s.x,dy=y-s.y,dz=z-s.z
+      const t=clamp((dx*s.a+dy*s.b+dz*s.c)*s.inv)
+      const d=Math.sqrt((dx-t*s.a)**2+(dy-t*s.b)**2+(dz-t*s.c)**2)-s.r-s.dr*t
+      if(d>=nearest+blendWidth)continue
+      const weight=1-smooth(clamp((d-nearest)/blendWidth))
+      total+=weight
+      height+=sampleLimb(s,t,x,y,z,weight,material)
+    }
+    height/=total
+    if(material)for(let k=0;k<material.length;k++)material[k]/=total
+    // Broader substrate variation and narrow cracks sit beneath the scanned relief.
+    const wide=noise(x*.12+z*.08,y*.11+z*.15)
+    const fine=noise(x*4+z*3,y*4)
+    return .065+height+.15*wide+.025*fine
+  }
+  function sampleLimb(s,t,x,y,z,weight,material){
+    const dx=x-s.x-t*s.a,dy=y-s.y-t*s.b,dz=z-s.z-t*s.c
+    const {sx,sy,sz,tx,ty,tz,wraps}=s.frame
+    const around=Math.atan2(dx*tx+dy*ty+dz*tz,dx*sx+dy*sy+dz*sz)/(2*Math.PI)
+    const along=(s.along+t*s.len)/tileWidth
+    const u=around*wraps+.052*Math.sin(along*1.7)
+    const v=along+.07*Math.sin(around*2*Math.PI+along*.9)
+    const fade=smooth(clamp((s.r+s.dr*t)/4))
+    const mix=layerMix(x,y,z),lower=Math.floor(mix),fraction=mix-lower
+    const across=u+.16*Math.sin(.031*y+.043*z)+.08*Math.sin(.052*x-.023*y)
+    const lengthwise=v+.16*Math.sin(.042*x+.034*z)
+    function texture(data,channels,channel){
+      const base=sampleTile(data,across,lengthwise,channels,channel,lower)
+      if(!fraction)return base
+      return base+(sampleTile(data,across,lengthwise,channels,channel,lower+1)-base)*fraction
+    }
+    if(material){
+      for(let k=0;k<3;k++)material[k]+=weight*texture(barkColor,3,k)
+      material[3]+=weight*texture(barkDetail,2,0)
+      material[4]+=weight*texture(barkDetail,2,1)
+    }
+    // Two winding fissures share a bed, fork, then meet farther along the limb.
+    const phase=2*Math.PI*u+.8*Math.sin(v*2)
+    const fork=.95*smooth(clamp(1.5*Math.sin(v*2.8+.5)))
+    const wall=Math.min(Math.abs(Math.sin(phase-fork)),Math.abs(Math.sin(phase+fork)))
+    const shelf=smooth(clamp((wall-.08)/.52))
+    const crossing=smooth(clamp((Math.cos(v*3.2+Math.cos(around*2*Math.PI))-.66)/.32))
+    // Short oblique fractures split neighboring ridges at different heights.
+    // Periodic coordinates keep the plate pattern continuous around the limb.
+    const band=Math.floor(phase/Math.PI)
+    const bandCount=2*wraps
+    const seed=band-bandCount*Math.floor(band/bandCount)
+    const local=phase/Math.PI-band
+    const row=v*4.1+hash(seed,37)*3+.32*local+.17*Math.sin(v*9+seed)
+    const fissure=1-smooth(clamp(Math.abs(row-Math.round(row))/.105))
+    const lip=Math.sin(Math.PI*local)**2*shelf
+    const chipped=lip*fissure*(.12+.16*hash(seed,Math.round(row)))
+    const relief=.83*texture(heights,1,0)+.92*(shelf+(1-shelf)*crossing)-chipped
+    return weight*(.5+fade*(relief-.5))
+  }
+  function moss(x,y,z){
+    return clamp((noise(x*.36+z*.27,y*.28)+.23*noise(x*5+z*3,y*4)-.77)*4)
+  }
+  function normal(p,field){
+    const {x,y,z}=p,e=.06
+    return new THREE.Vector3(field(x+e,y,z)-field(x-e,y,z),field(x,y+e,z)-field(x,y-e,z),field(x,y,z+e)-field(x,y,z-e)).normalize()
+  }
+  // A transported tangent plane keeps the gait solver in its original local axes.
+  class Frame{
+    constructor(point,forward){
+      const V=THREE.Vector3
+      this.p=point.clone()
+      this.field=field(point.x,point.y,point.z,18)
+      for(let i=0;i<5;i++){
+        this.n=normal(this.p,this.field)
+        this.p.addScaledVector(this.n,-this.field(this.p.x,this.p.y,this.p.z))
+      }
+      this.r=forward.clone().cross(this.n)
+      if(this.r.lengthSq()<1e-6)this.r.set(1,0,0).projectOnPlane(this.n)
+      this.r.normalize()
+      this.b=new V().crossVectors(this.r,this.n)
+      this.q=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(this.r,this.n,this.b))
+      this.ground=(x,z)=>{
+        const {p,r,b,n,field}=this
+        const u=p.x+x*r.x+z*b.x,v=p.y+x*r.y+z*b.y,w=p.z+x*r.z+z*b.z
+        let h=-field(u,v,w)
+        h-=field(u+h*n.x,v+h*n.y,w+h*n.z)
+        const height=grain(u+h*n.x,v+h*n.y,w+h*n.z,field.nearby)
+        for(let i=0;i<3;i++){
+          const a=u+h*n.x,c=v+h*n.y,d=w+h*n.z
+          h+=height-field(a,c,d)
+        }
+        return h
+      }
+      this.ground.unbounded=true
+      this.ground.travelFactor=(x,z,dx,dz)=>{
+        const ahead=.32
+        const slope=(this.ground(x+dx*ahead,z+dz*ahead)-this.ground(x,z))/ahead
+        return 1-smooth(clamp((slope-1.05)/1.45))
+      }
+    }
+    world(v){return v.clone().applyQuaternion(this.q).add(this.p)}
+    local(v){return v.clone().sub(this.p).applyQuaternion(this.q.clone().invert())}
+    advance(w){
+      const p=this.world(w.p),n=normal(p,this.field)
+      const turn=new THREE.Quaternion().setFromUnitVectors(this.n,n)
+      const next=new Frame(p,this.b.clone().negate().applyQuaternion(turn))
+      const rotation=next.q.clone().invert().multiply(this.q)
+      const move=v=>v.copy(next.local(this.world(v)))
+      move(w.p)
+      w.normal.applyQuaternion(rotation)
+      w.q.premultiply(rotation)
+      w.ground=next.ground
+      for(const l of w.legs){
+        move(l.foot)
+        if(l.from){move(l.from);move(l.to)}
+      }
+      w.solve()
+      return next
+    }
+  }
+  function spawn(){
+    // Follow the first exposed root when the generator changes the trunk width.
+    const root=paths.find(path=>path.at(-1)[1]<0)
+    const [x,y,z,r]=root[root.length===5?1:4]
+    const inward=new THREE.Vector3(-x,0,-z).normalize()
+    const point=new THREE.Vector3(x,y+r,z)
+    return new Frame(point,inward)
+  }
+  const base=typeof THREE==="undefined"?null:spawn()
+  // Derive test locations from the exported curves, including the rounded tip.
+  function checkpoints(){
+    const V=THREE.Vector3,trunk=paths[0]
+    const [x,y,z,r]=trunk[trunk.length-1]
+    const stops=[{name:'Root',frame:base}]
+    const branch=paths.find(path=>path.length===25||path.length===7)
+    for(const [name,path,index] of [['Lower branch',branch,branch?.length===25?6:1],['Mid trunk',trunk,5],['Upper trunk',trunk,7]]){
+      if(!path||!path[index+1])continue
+      const a=path[index],b=path[index+1]
+      const forward=new V(b[0]-a[0],b[1]-a[1],b[2]-a[2]).normalize()
+      const point=new V((a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2)
+      const out=path===trunk?new V(0,0,1):new V(0,1,0)
+      point.addScaledVector(out.projectOnPlane(forward).normalize(),(a[3]+b[3])/2)
+      stops.push({name,frame:new Frame(point,forward)})
+    }
+    stops.push({name:'Treetop',frame:new Frame(new V(x,y+r,z),new V(0,0,-1))})
+    return stops
+  }
+  return {ground:base?.ground,base,checkpoints,Frame,field,grain,moss,normal,paths,crown,heights,barkColor,barkDetail,createGrain,noise}
+})()
+if(typeof module!=='undefined')module.exports=OakSurface

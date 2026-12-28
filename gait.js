@@ -1,5 +1,5 @@
 const V = THREE.Vector3, up = new V(0,1,0)
-const {ground} = typeof module === 'undefined' ? Bark : require('./bark.js')
+const {ground} = typeof module === 'undefined' ? OakSurface : require('./oak-surface.js')
 const neckRig = typeof module === 'undefined' ? {necks,neckSpeed,neckAngles,neckPoint} : require('./neck.js')
 // Mirrored pose from stag-beetle-rigged.blend
 const stagMarkers = {
@@ -71,43 +71,78 @@ function legReference(side, row, unicorn) {
  }
 }
 
-// Preserve the measured ankle-to-foot length while allowing the heel to rise on uneven terrain.
-function ankleAt(foot, reference, yaw, ground) {
- const offset = reference.toe.clone().applyAxisAngle(up, yaw)
- const length = offset.length()
- // Check along the long tarsus so a ridge cannot hide its middle.
- let rise = offset.y
- for (const fraction of [.25, .5, .75, 1]) {
-  const floor = ground(foot.x + offset.x*fraction, foot.z + offset.z*fraction)
-  rise = Math.max(rise, (floor - foot.y + .006) / fraction)
+// Extra pitch of each tarsus link, from the claw to the ankle. The far links lie along
+// the bark and the near ones curl up toward the raised ankle.
+const tarsusCurl = [0,.1,.22,.36]
+// Lay four rigid links from the foot to the ankle, lifting each one over the ground below it.
+function tarsusAt(foot, reference, yaw, ground) {
+ const flat = reference.toe.clone().setY(0).applyAxisAngle(up, yaw).normalize()
+ const length = reference.toe.length(), link = length / tarsusCurl.length
+ const rest = Math.asin(reference.toe.y / length)
+ const chain = [foot.clone()]
+ for (const curl of tarsusCurl) {
+  const from = chain.at(-1)
+  let pitch = rest + curl
+  // Raising a link shortens its run, so look again at the ground it now covers.
+  for (let i=0; i<3; i++) {
+   const run = link*Math.cos(pitch)
+   for (const share of [.5,1]) {
+    const floor = ground(from.x+flat.x*run*share, from.z+flat.z*run*share)
+    pitch = Math.max(pitch, Math.min(1.35, Math.atan2(floor+.006*share-from.y, run*share)))
+   }
+  }
+  const next = from.clone().addScaledVector(flat, link*Math.cos(pitch))
+  next.y += link*Math.sin(pitch)
+  chain.push(next)
  }
- rise = Math.min(length*.88, rise)
- offset.y = 0
- offset.setLength(Math.sqrt(length*length-rise*rise))
- offset.y = rise
- return offset.add(foot)
+ return chain
+}
+// Turn every link part of the way toward one direction. Link lengths never change.
+function bendTarsus(chain, direction, share) {
+ const bent = [chain[0].clone()]
+ for (let i=1; i<chain.length; i++) {
+  const step = chain[i].clone().sub(chain[i-1]), length = step.length()
+  step.divideScalar(length).lerp(direction, share).setLength(length)
+  bent.push(step.add(bent[i-1]))
+ }
+ return bent
 }
 
 function solveLeg(leg, orientation, origin, ground) {
  const ref = leg.reference
  leg.hip = leg.mount.clone().applyQuaternion(orientation).add(origin)
- leg.ankle = ankleAt(leg.foot, ref, leg.heading, ground)
- // When the knee would overextend or fold too far, pivot the ankle around the planted foot.
- const gap = leg.ankle.distanceTo(leg.hip)
+ // A planted tarsus keeps its shape until the foot moves.
+ const laid = leg.laid
+ if (!laid || laid.ground !== ground || laid.heading !== leg.heading || !laid.chain[0].equals(leg.foot)) {
+  leg.laid = {ground, heading:leg.heading, chain:tarsusAt(leg.foot, ref, leg.heading, ground)}
+ }
+ let chain = leg.laid.chain
+ // When the knee would overextend or fold too far, flex and straighten the tarsus over the planted foot.
+ const gap = chain.at(-1).distanceTo(leg.hip)
  const longest = ref.upperLength + ref.lowerLength - .001
  const shortest = Math.abs(ref.upperLength - ref.lowerLength) + .001
  if (gap > longest || gap < shortest) {
-  const reach = gap > longest ? longest : shortest
-  const towardHip = leg.hip.clone().sub(leg.foot)
-  const span = towardHip.length()
-  const length = ref.toe.length()
-  towardHip.normalize()
-  const along = Math.min(length, (span**2 + length**2 - reach**2) / (2*span))
-  const radial = leg.ankle.clone().sub(leg.foot)
-  radial.addScaledVector(towardHip, -radial.dot(towardHip))
-  radial.setLength(Math.sqrt(Math.max(0,length**2 - along**2)))
-  leg.ankle.copy(leg.foot).addScaledVector(towardHip,along).add(radial)
+  const far = gap > longest
+  const direction = leg.hip.clone().sub(leg.foot).normalize().multiplyScalar(far ? 1 : -1)
+  let low = 0, high = 1
+  for (let i=0; i<14; i++) {
+   const share = (low+high)/2
+   const reach = bendTarsus(chain,direction,share).at(-1).distanceTo(leg.hip)
+   if (far ? reach > longest : reach < shortest) low = share
+   else high = share
+  }
+  chain = bendTarsus(chain,direction,high)
  }
+ // A foothold beyond the limb's reach stays a target while the claw hangs free.
+ const ankle = chain.at(-1), spanToAnkle = ankle.distanceTo(leg.hip)
+ if(spanToAnkle>longest || spanToAnkle<shortest){
+  const miss=ankle.clone().sub(leg.hip).setLength(Math.max(shortest,Math.min(longest,spanToAnkle))).add(leg.hip).sub(ankle)
+  chain=chain.map(p=>p.clone().add(miss))
+ }
+ // The joints run from the claw to the ankle.
+ leg.tarsus = chain
+ leg.actualFoot = chain[0].clone()
+ leg.ankle = chain.at(-1).clone()
  const axis = leg.ankle.clone().sub(leg.hip)
  const distance = axis.length()
  axis.normalize()
@@ -136,8 +171,11 @@ function solveLeg(leg, orientation, origin, ground) {
  }
  tip.multiplyScalar(length*Math.cos(high))
  tip.y = length*Math.sin(high)
- leg.tip = tip.add(leg.foot)
+ leg.tip = tip.add(leg.actualFoot)
 }
+// Highest a foot will lift to clear an obstacle, and its lift over open ground.
+const highestStep = .5, usualStep = .135, stepMargin = .05
+
 class Walker{
  constructor(yaw=0, surface=ground, species="stag", position=new V()){
   this.ground=surface
@@ -148,14 +186,6 @@ class Walker{
   this.topSpeed = 1.38 * .65
   this.p=position.clone();this.yaw=yaw;this.speed=this.spin=0
   this.bodyLift = 0
-  // Extra body height over the usual stance.
-  this.stance = 0
-  // How far the feet stand from the hips, as a share of the usual stance.
-  this.tuck = 1
-  // How far the body has moved forward over its feet. The feet stay around the point it left.
-  this.sway = 0
-  // World velocity added by outside pushes. The feet plan for it, and whoever pushes moves the body.
-  this.drift = new V()
   this.q=new THREE.Quaternion();this.pose(1)
   this.group=0;this.phase=0;this.walking=false
   // Requested and current head movement, each from -1 to 1.
@@ -185,36 +215,59 @@ class Walker{
   this.q.setFromRotationMatrix(new THREE.Matrix4().makeBasis(r,this.normal,back))
   // Bridge narrow cracks so the abdomen clears the neighboring ridges.
   const support = Math.max(h(0,0),h(.23,0),h(-.23,0),h(0,.48),h(0,-.48))
-  this.p.y += (support + this.height + this.stance - this.p.y) * t
+  this.p.y += (support + this.height - this.p.y) * t
  }
  goal(l,lead){
   const a=this.yaw+lead*this.spin
   const v = l.reference.rest.clone().setY(0)
-  if(this.tuck !== 1){
-   const hip = l.reference.hip.clone().setY(0)
-   v.sub(hip).multiplyScalar(this.tuck).add(hip)
-  }
-  v.z += this.sway
   v.applyAxisAngle(up,a)
-  v.add(this.p).addScaledVector(new V(-Math.sin(a),0,-Math.cos(a)),lead*this.speed).addScaledVector(this.drift,lead)
-  v.x=Math.max(-15.9,Math.min(15.9,v.x));v.z=Math.max(-15.9,Math.min(15.9,v.z))
+  v.add(this.p).addScaledVector(new V(-Math.sin(a),0,-Math.cos(a)),lead*this.speed)
+  if(!this.ground.unbounded){
+   v.x=Math.max(-15.9,Math.min(15.9,v.x));v.z=Math.max(-15.9,Math.min(15.9,v.z))
+  }
   v.y=this.ground(v.x,v.z)
+  const excess = this.reachExcess(l,a,lead)
+  const hip = l.mount.clone().applyQuaternion(this.q).add(this.p)
+  for (let i=0; i<10 && excess(v)>0; i++) {
+   v.lerp(hip,.055)
+   v.y=this.ground(v.x,v.z)
+  }
+  return v
+ }
+ // How far a foothold lies beyond comfortable reach. Zero or less can be used.
+ reachExcess(l,heading,lead){
   // Reserve reach for the body to move over the planted tripod.
   const hip = l.mount.clone().applyQuaternion(this.q).add(this.p)
   const moving = Math.abs(this.speed) + Math.abs(this.spin) > .01
   const reserve = this.unicorn ? (moving ? .15 : .001) : (moving ? .25 : .09)
   const reach = l.reference.upperLength + l.reference.lowerLength - reserve
   // The long stance also needs reach for where the hip will be when this foot lifts again.
-  const later = hip.clone().addScaledVector(new V(-Math.sin(this.yaw),0,-Math.cos(this.yaw)),2*lead*this.speed).addScaledVector(this.drift,2*lead)
-  const tooFar = () => {
-   const ankle = ankleAt(v,l.reference,a,this.ground)
-   return ankle.distanceTo(hip)>reach || lead>0 && ankle.distanceTo(later)>reach+reserve-.03
+  const later = hip.clone().addScaledVector(new V(-Math.sin(this.yaw),0,-Math.cos(this.yaw)),2*lead*this.speed)
+  return foot => {
+   const ankle = tarsusAt(foot,l.reference,heading,this.ground).at(-1)
+   const now = ankle.distanceTo(hip)-reach
+   return lead>0 ? Math.max(now, ankle.distanceTo(later)-reach-reserve+.03) : now
   }
-  for (let i=0; i<10 && tooFar(); i++) {
-   v.lerp(hip,.055)
-   v.y=this.ground(v.x,v.z)
+ }
+ // Point on the swing path before any lift, with a share of the outward bow.
+ swingPoint(l,t,share=1){
+  const u=t*t*(3-2*t)
+  const heading=THREE.MathUtils.lerp(l.startHeading,l.endHeading,u)
+  const bow=share*l.side*(this.unicorn ? .16224 : .2028)*4*u*(1-u)
+  const point=l.from.clone().lerp(l.to,u)
+  point.x+=bow*Math.cos(heading)
+  point.z-=bow*Math.sin(heading)
+  return point
+ }
+ // Sweep the whole path at liftoff and find one smooth arc that clears every ridge on it.
+ sweep(l){
+  let lift=usualStep
+  for(let i=2;i<=14;i++){
+   const t=i/16, bump=16*t*t*(1-t)**2
+   const point=this.swingPoint(l,t)
+   lift=Math.max(lift,(this.ground(point.x,point.z)-point.y)/bump+stepMargin)
   }
-  return v
+  return Math.min(highestStep,lift)
  }
  solve(){
   for (const leg of this.legs) solveLeg(leg,this.q,this.p,this.ground)
@@ -255,12 +308,12 @@ class Walker{
   for(const l of this.legs)if(l.row===-1)l.mount=neckRig.neckPoint(this.neck,this.neckAngles,l.reference.hip,false)
  }
  static get turnRate(){ return 1.75 }
- walkToward(dt,heading,turn=0,pace=1){
+ walkToward(dt,heading,turn=0){
   // Take the shorter arc and pivot before advancing on sharp turns.
   const delta=heading-this.yaw
   const error=Math.atan2(Math.sin(delta),Math.cos(delta))
   const steer=turn+(6*error-.55*(this.spin-turn*Walker.turnRate))/Walker.turnRate
-  const drive=pace*THREE.MathUtils.smoothstep(Math.cos(error),.87,1)
+  const drive=THREE.MathUtils.smoothstep(Math.cos(error),.87,1)
   this.tick(dt,drive,THREE.MathUtils.clamp(steer,-1,1))
  }
  tick(dt,drive,turn){
@@ -268,8 +321,17 @@ class Walker{
   this.speed+=(drive*this.topSpeed-this.speed)*(1-Math.exp(-12*dt))
   this.spin+=(turn*Walker.turnRate-this.spin)*(1-Math.exp(-14*dt))
   this.yaw+=this.spin*dt
-  this.p.x=THREE.MathUtils.clamp(this.p.x-Math.sin(this.yaw)*this.speed*dt,-14.5,14.5)
-  this.p.z=THREE.MathUtils.clamp(this.p.z-Math.cos(this.yaw)*this.speed*dt,-14.5,14.5)
+  if(this.ground.travelFactor && Math.abs(this.speed)>.00001){
+   const direction=Math.sign(this.speed)
+   const grip=this.ground.travelFactor(this.p.x,this.p.z,-direction*Math.sin(this.yaw),-direction*Math.cos(this.yaw))
+   this.speed=Math.sign(this.speed)*Math.min(Math.abs(this.speed),this.topSpeed*grip)
+  }
+  this.p.x-=Math.sin(this.yaw)*this.speed*dt
+  this.p.z-=Math.cos(this.yaw)*this.speed*dt
+  if(!this.ground.unbounded){
+   this.p.x=THREE.MathUtils.clamp(this.p.x,-14.5,14.5)
+   this.p.z=THREE.MathUtils.clamp(this.p.z,-14.5,14.5)
+  }
   this.pose(1-Math.exp(-20*dt))
   this.moveNeck(dt)
   if(!this.walking){
@@ -281,9 +343,7 @@ class Walker{
     const turnFraction = Math.abs(this.spin) / Walker.turnRate
     const swingDuration = this.unicorn ? .288 - .034 * turnFraction : .284 - .076 * turnFraction
     // Quicken the first step while accelerating, or the planted feet trail too far.
-    const pushed = this.drift.lengthSq() > 0
-    const travel = pushed ? this.drift.clone().add(new V(-Math.sin(this.yaw)*this.speed,0,-Math.cos(this.yaw)*this.speed)).length() : Math.abs(this.speed)
-    const current = travel / this.topSpeed
+    const current = Math.abs(this.speed) / this.topSpeed
     const pace = current + 3 * Math.max(0, Math.abs(drive) - current)
     this.duration = swingDuration / (1 + .759 * pace + .62 * Math.abs(this.spin))
     for(const l of this.legs)if(l.group===this.group){
@@ -292,6 +352,7 @@ class Walker{
      l.to = this.goal(l,lead)
      l.startHeading = l.heading
      l.endHeading = this.yaw + lead*this.spin
+     l.lift = this.sweep(l)
     }
    }
   }
@@ -308,18 +369,16 @@ class Walker{
    for(const l of this.legs)if(l.group===this.group){
     // Turn claws only during the swing so planted feet stay anchored.
     l.heading = THREE.MathUtils.lerp(l.startHeading,l.endHeading,u)
-    const bow = l.side * (this.unicorn ? .16224 : .2028) * 4*u*(1-u)
+    const bump = 16*t*t*(1-t)**2
     const place = share => {
-     l.foot.lerpVectors(l.from,l.to,u)
-     l.foot.x += share * bow * Math.cos(l.heading)
-     l.foot.z -= share * bow * Math.sin(l.heading)
-     l.foot.y=Math.max(this.ground(l.foot.x,l.foot.z),l.foot.y)+.135*16*t*t*(1-t)**2
+     l.foot.copy(this.swingPoint(l,t,share))
+     l.foot.y=Math.max(this.ground(l.foot.x,l.foot.z)+.02*bump,l.foot.y+l.lift*bump)
     }
     place(1)
     // Where the full outward bow is beyond reach, use as much of it as the leg allows.
     const ref = l.reference
     const hip = l.mount.clone().applyQuaternion(this.q).add(this.p)
-    const stretched = () => ankleAt(l.foot,ref,l.heading,this.ground).distanceTo(hip) > ref.upperLength + ref.lowerLength - .001
+    const stretched = () => tarsusAt(l.foot,ref,l.heading,this.ground).at(-1).distanceTo(hip) > ref.upperLength + ref.lowerLength - .001
     if (stretched()) {
      let low = 0, high = 1
      for (let i=0; i<10; i++) {
@@ -336,4 +395,4 @@ class Walker{
   this.solve()
  }
 }
-if(typeof module!=='undefined')module.exports={Walker,solveLeg,ground,stagMarkers}
+if(typeof module!=='undefined')module.exports={Walker,solveLeg,tarsusAt,ground,stagMarkers}

@@ -125,9 +125,13 @@ function createStag(THREE) {
       for(const h of [.27,.356,.423,.46]){
         sweep(shin,'Spur',cuticle,[[.014,0,h,.012],[.054,0,h+.036,.001]],7)
       }
+      // Each tarsomere turns on its own, so the foot can flex over the bark.
+      const links = []
       for(let i=0;i<4;i++){
-        const start=i*.037
-        sweep(toes,'Tarsomere',cuticle,[[0,0,start,.012],[0,0,start+.032,.017],[0,0,start+.04,.009]],8)
+        const link = group('Tarsomere '+name,toes)
+        sweep(link,'Tarsomere',cuticle,[[0,0,0,.012],[0,0,.032,.017],[0,0,.04,.009]],8)
+        link.scale.set(.8, 1, .8)
+        links.push(link)
       }
       for(const fork of [-1,1]){
         // Keep the root at the tarsus and hook the pointed end down to the bark.
@@ -142,8 +146,7 @@ function createStag(THREE) {
       // Both beetles share the oval cross sections from the unicorn rig.
       shin.scale.set(1.18, 1, .65)
       thigh.scale.set(1.18 * .8, 1, .65 * .8)
-      toes.scale.set(.8, 1, .8)
-      limbs.push({thigh,shin,toes,foot})
+      limbs.push({thigh,shin,toes,links,foot})
     }
   }
   return {body,shell,feelers,limbs}
@@ -159,13 +162,14 @@ function poseStagLeg(part, leg) {
   connect(part.thigh, leg.hip, leg.joint, .49)
   part.thigh.rotateY(Math.PI / 2)
   connect(part.shin, leg.joint, leg.ankle, .48)
-  connect(part.toes, leg.ankle, leg.foot, .151)
+  // The solver lists the joints from claw to ankle; the model runs the other way.
+  part.links.forEach((link, i) => connect(link, leg.tarsus[4-i], leg.tarsus[3-i], .037))
 
   // Rotate around vertical first so the paired hooks keep their downward curl.
-  const target = leg.tip.clone().sub(leg.foot)
+  const target = leg.tip.clone().sub(leg.actualFoot)
   const horizontal = Math.sqrt(target.lengthSq() - .001**2)
   const yaw = Math.atan2(-leg.side*target.z, leg.side*target.x)
-  part.foot.position.copy(leg.foot)
+  part.foot.position.copy(leg.actualFoot)
   part.foot.scale.x = horizontal / .076
   part.foot.quaternion.setFromAxisAngle(part.foot.up, yaw)
   const source = new THREE.Vector3(leg.side*horizontal,.001,0).applyQuaternion(part.foot.quaternion)
