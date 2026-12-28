@@ -4,7 +4,7 @@
 
 Open index.html in a desktop WebGL browser. Three.js r160 is bundled under vendor with its MIT license. The game runs offline with no build step.
 
-The game opens on the mature oak exported from the Blender growth study. Drag to orbit and scroll to zoom. Choose a beetle and click Start climbing or press W to begin on an exposed root. Press O to pause and inspect the whole oak, then O again to resume.
+The game opens on the mature oak exported from the Blender growth study. Drag to orbit and scroll to zoom. Choose a beetle and click Start climbing or press W to begin low on an exposed root, just above the grass. Press O to pause and inspect the whole oak, then O again to resume.
 
 Hold W to turn and walk toward the center of the view. Tap E to sprint forward at twice the usual pace for 0.6 seconds. S cancels the sprint. Drag while walking to steer, or drag while stopped to look around. Keep dragging up past the bark to look into the crown. S backs up, A/D turn and scrolling zooms. R returns you to the starting root and resets the camera.
 

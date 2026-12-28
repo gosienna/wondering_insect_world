@@ -7,7 +7,7 @@ The playable oak is a procedural English oak (*Quercus robur*), about 50 m tall 
 [The shape generator](../tools/oak_shape.py) builds centerlines in metres. Each point stores a position and a radius. The changing radius tapers the wood along each path.
 
 - **Trunk.** A short common trunk splits at about 5 m into four heavy stems that fan outward. The tallest continues to the crown. This spreading form is called *decurrent*.
-- **Roots.** Twelve buttress roots begin inside the trunk, flare outward, and taper below ground. A fixed root seed varies their height, thickness, reach, and bend. The first exposed root is the beetle’s spawn area.
+- **Roots.** Twelve buttress roots begin inside the trunk, flare outward, and taper below ground. A fixed root seed varies their height, thickness, reach, and bend. The beetle starts near the outer end of the first exposed root, 20 cm above the soil.
 - **Branches.** The current oak has 72 main boughs. Their forks follow the length-based rules below. Boughs attach from roughly 5 to 42 m and are assigned in turn to the four stems. The lower boughs leave at about 81° from vertical. Higher boughs rise more steeply. About one bough in four grows inward and crosses the middle of the crown, so the space between the stems fills with wood and leaves. The `inward` setting in the shape generator controls how often this happens (0 turns it off). Seeded sideways bends and dips give the limbs different silhouettes, and spline interpolation smooths each path.
 
 ### Fork and leaf rules

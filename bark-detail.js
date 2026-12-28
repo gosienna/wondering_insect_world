@@ -3,8 +3,10 @@
 const BarkDetail=(()=>{
  // Game units, 2.5 cm each. One tile covers 10 cm at about 0.1 mm per texel.
  const tile=4,size=1024
- // Bump depth, lichen cover and crevice darkening. Zero turns each one off.
- const amount=[1,.9,.62]
+ // Bump depth, lichen cover, crack darkness and furrow contrast. Zero turns
+ // each one off. Deep bumps smear into parallel wrinkles under slanting light,
+ // so darkening carries most of the detail.
+ const amount=[.5,1,.85,1]
  const clamp=v=>Math.max(0,Math.min(1,v))
  const smooth=t=>t*t*(3-2*t)
  const ramp=(a,b,v)=>smooth(clamp((v-a)/(b-a)))
@@ -97,14 +99,14 @@ const BarkDetail=(()=>{
   texture.needsUpdate=true
   return texture
  }
- // Extends the climbing-mesh shader from oak-view.js, which supplies woodP and woodN.
+ // Extends the climbing-mesh shader from oak-view.js, which supplies the wood and limb varyings.
  function install(shader,texture){
   shader.uniforms.crustTex={value:texture}
   shader.uniforms.crustAmount={value:amount}
   shader.fragmentShader=`
    uniform sampler2D crustTex;
-   uniform vec3 crustAmount;
-   // xyz: height gradient in world space. crust: height and lichen.
+   uniform vec4 crustAmount;
+   // Returns the height gradient along p's axes. crust: height and lichen.
    vec3 barkCrust(vec3 p,vec3 w,out vec2 crust){
     vec4 a=texture2D(crustTex,p.zy),b=texture2D(crustTex,p.xz),c=texture2D(crustTex,p.xy);
     crust=a.ba*w.x+b.ba*w.y+c.ba*w.z;
@@ -118,12 +120,24 @@ const BarkDetail=(()=>{
    vec3 crustSlope=barkCrust(woodP/${tile.toFixed(1)},crustWeights,crust);
    // A larger copy breaks up the repeat and adds centimetre-wide patches.
    crustSlope+=.4*barkCrust(woodP/13.7+.37,crustWeights,crustWide);
-   // Baked color is dark in gutters, where little lichen grows.
-   float exposed=smoothstep(.015,.075,dot(vColor,vec3(.3333)));
-   float lichen=clamp(crust.y*(.75+.6*crustWide.y)+.12*crustWide.y,0.,1.)*mix(.12,1.,exposed)*crustAmount.y;
+   // Follow the limb wherever one is clearly closest. Forks keep world axes.
+   vec3 limbCrustWeights=pow(abs(woodN*limbAxes),vec3(10.));
+   limbCrustWeights/=max(.001,dot(limbCrustWeights,vec3(1.)));
+   vec2 limbCrust,limbWide;
+   vec3 limbSlope=barkCrust(limbP.xyz/${tile.toFixed(1)},limbCrustWeights,limbCrust);
+   limbSlope+=.4*barkCrust(limbP.xyz/13.7+.37,limbCrustWeights,limbWide);
+   crustSlope=mix(crustSlope,limbAxes*limbSlope,limbP.w);
+   crust=mix(crust,limbCrust,limbP.w);
+   crustWide=mix(crustWide,limbWide,limbP.w);
+   // Relief runs from about 0.5 in furrows to 1.8 on ridge tops.
+   float furrow=1.-smoothstep(.55,1.25,limbA.w);
+   float crest=smoothstep(1.3,1.7,limbA.w);
+   float exposed=smoothstep(.95,1.5,limbA.w+.25*(crust.x-.7));
+   float lichen=clamp(crust.y*(.75+.6*crustWide.y)+.12*crustWide.y,0.,1.)*mix(.04,1.,exposed)*crustAmount.y;
    float cavity=smoothstep(.45,.82,crust.x)*smoothstep(.2,.62,crustWide.x);
    diffuseColor.rgb*=mix(1.,.3+1.05*cavity,crustAmount.z);
-   vec3 lichenColor=mix(vec3(.16,.18,.14),vec3(.58,.62,.53),smoothstep(.5,.85,crust.x));
+   diffuseColor.rgb*=mix(1.,mix(1.,.2,furrow)*(1.+.35*crest),crustAmount.w);
+   vec3 lichenColor=mix(vec3(.16,.18,.14),vec3(.72,.75,.66),smoothstep(.5,.85,crust.x));
    diffuseColor.rgb=mix(diffuseColor.rgb,lichenColor,lichen);
    #include <alphamap_fragment>
   `).replace('#include <metalnessmap_fragment>',`
