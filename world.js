@@ -51,7 +51,10 @@ function mesh(g,m,parent=scene){
 function oval(parent,m,x,y,z,a,b,c){
  const o=mesh(sphere,m,parent);o.position.set(x,y,z);o.scale.set(a,b,c);return o
 }
-const oak=createOakView(T,scene)
+const oak=createOakView(T,scene,()=>{
+ sun.shadow.needsUpdate=true
+ renderer.render(scene,camera)
+})
 const life=createOakLife(T,scene)
 const forestSound=createForestSound(document.getElementById('forest-sound'))
 const renderClimb=createClimbFocus(T,renderer)

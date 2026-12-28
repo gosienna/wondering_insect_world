@@ -1,13 +1,13 @@
 // Oak leaf blade lengths in game units (40 units per metre).
 const oakLeafMin=.07*40,oakLeafMax=.20*40
 // Render Blender's mature tree in the same 40-units-per-metre coordinates as contact.
-function createOakView(T,scene){
+function createOakView(T,scene,drawSunShadow){
  const decode=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer
  const geometry=new T.BufferGeometry()
  geometry.setAttribute('position',new T.BufferAttribute(Float32Array.from(new Int16Array(decode(oakMesh[0])),v=>v/15),3))
  geometry.setAttribute('color',new T.BufferAttribute(new Uint8Array(decode(oakMesh[1])),3,true))
  geometry.setIndex(new T.BufferAttribute(new Uint32Array(decode(oakMesh[2])),1))
- const updateLeaves=installOakLeaves(T,scene)
+ const updateLeaves=installOakLeaves(T,scene,drawSunShadow)
  geometry.computeVertexNormals()
  // World-space projection keeps the bark fixed as the contact frame moves.
  // The exported crown uses green vertex colors for leaves and brown for wood.
@@ -290,9 +290,9 @@ function terminalCrown(T,material){
 
 // Shared mature sprays have one detailed mesh and six atlas-backed alternatives.
 // Instance lists change only when the camera crosses a distance or angle boundary.
-function installOakLeaves(T,scene){
+function installOakLeaves(T,scene,drawSunShadow){
  const {pos,tris,palette,instances}=oakFoliage
- const atlas=new T.TextureLoader().load(oakCardImage)
+ const atlas=new T.TextureLoader().load(oakCardImage,castShade)
  atlas.colorSpace=T.SRGBColorSpace
  atlas.anisotropy=4
  const cards=new T.MeshLambertMaterial({map:atlas,alphaTest:.32,side:T.DoubleSide})
@@ -356,6 +356,21 @@ function installOakLeaves(T,scene){
   x,y,z,cos:Math.cos(yaw),sin:Math.sin(yaw),batch:-1,
   matrix:new T.Matrix4().makeRotationY(yaw).setPosition(x,y,z)
  }))
+ // The visible cards stand upright facing the camera, edge-on to the high sun.
+ // Draw the cached sun shadow from the overhead cards instead, once their
+ // cutout texture has loaded, then discard this temporary copy.
+ function castShade(){
+  const shade=new T.InstancedMesh(batches[2].geometry,cards,sprays.length)
+  sprays.forEach((s,i)=>shade.setMatrixAt(i,s.matrix))
+  shade.castShadow=true
+  shade.frustumCulled=false
+  for(const mesh of batches)mesh.castShadow=false
+  scene.add(shade)
+  drawSunShadow()
+  scene.remove(shade)
+  shade.dispose()
+  for(const mesh of batches)mesh.castShadow=true
+ }
  const last=new T.Vector3(Infinity,Infinity,Infinity)
  return (camera,time)=>{
   breeze.value=time
