@@ -38,6 +38,7 @@ function createOakView(T,scene){
   return {color:repeatMap(pixels,T.RGBAFormat),
           height:repeatMap(relief,T.RGFormat)}
  })
+ const crust=BarkDetail.createTexture(T)
  function barkMaterial(crown){
   const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.97,side:crown?T.DoubleSide:T.FrontSide})
   material.customProgramCacheKey=()=>crown?'oak-crown':'oak-relief'
@@ -109,6 +110,7 @@ function createOakView(T,scene){
     vec3 slope=dFdx(relief)*a+dFdy(relief)*b;
     normal=normalize(normal-wood*sign(det)*slope/max(abs(det),.00000001));
    `)
+   if(!crown)BarkDetail.install(shader,crust)
   }
   return material
  }
