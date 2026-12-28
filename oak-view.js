@@ -1,3 +1,5 @@
+// Oak leaf blade lengths in game units (40 units per metre).
+const oakLeafMin=.07*40,oakLeafMax=.20*40
 // Render Blender's mature tree in the same 40-units-per-metre coordinates as contact.
 function createOakView(T,scene){
  const decode=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer
@@ -5,7 +7,7 @@ function createOakView(T,scene){
  geometry.setAttribute('position',new T.BufferAttribute(Float32Array.from(new Int16Array(decode(oakMesh[0])),v=>v/15),3))
  geometry.setAttribute('color',new T.BufferAttribute(new Uint8Array(decode(oakMesh[1])),3,true))
  geometry.setIndex(new T.BufferAttribute(new Uint32Array(decode(oakMesh[2])),1))
- installOakLeaves(T,scene,geometry)
+ const updateLeaves=installOakLeaves(T,scene)
  geometry.computeVertexNormals()
  // World-space projection keeps the bark fixed as the contact frame moves.
  // The exported crown uses green vertex colors for leaves and brown for wood.
@@ -23,16 +25,18 @@ function createOakView(T,scene){
   return tex
  }
  const barkLayers=[0,1,2].map(layer=>{
-  const start=layer*area,pixels=new Uint8Array(area*4)
+  const start=layer*area,pixels=new Uint8Array(area*4),relief=new Uint8Array(area*2)
   for(let i=0;i<area;i++){
    for(let c=0;c<3;c++){
     const v=OakSurface.barkColor[(start+i)*3+c]/255
     pixels[i*4+c]=Math.round(255*(v<=.04045?v/12.92:((v+.055)/1.055)**2.4))
    }
    pixels[i*4+3]=OakSurface.barkDetail[(start+i)*2]
+   relief[i*2]=OakSurface.heights[start+i]
+   relief[i*2+1]=OakSurface.barkOcclusion[start+i]
   }
   return {color:repeatMap(pixels,T.RGBAFormat),
-          height:repeatMap(OakSurface.heights.subarray(start,start+area),T.RedFormat)}
+          height:repeatMap(relief,T.RGFormat)}
  })
  function barkMaterial(crown){
   const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.97,side:crown?T.DoubleSide:T.FrontSide})
@@ -43,8 +47,8 @@ function createOakView(T,scene){
     shader.uniforms['albedo'+i]={value:layer.color}
     shader.uniforms['ridge'+i]={value:layer.height}
    })
-   const vary='varying vec3 woodP, woodN;\n'+(crown?'':'varying vec2 barkFinish;\n')
-   shader.vertexShader=vary+(crown?'':'attribute vec2 finish;\n')+shader.vertexShader.replace('#include <begin_vertex>',
+   const vary='varying vec3 woodP, woodN;\n'+(crown?'':'varying vec3 barkFinish;\n')
+   shader.vertexShader=vary+(crown?'':'attribute vec3 finish;\n')+shader.vertexShader.replace('#include <begin_vertex>',
     '#include <begin_vertex>\n woodP = position; woodN = normal;'+(crown?'':' barkFinish = finish;'))
    shader.fragmentShader=vary+`
     uniform sampler2D barkTex, albedo0, albedo1, albedo2, ridge0, ridge1, ridge2;
@@ -56,7 +60,10 @@ function createOakView(T,scene){
             texture2D(barkTex,p.xz).rgb*weights.y+
             texture2D(barkTex,p.xy).rgb*weights.z;
     }
-   `+shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
+   `+shader.fragmentShader.replace('#include <aomap_fragment>',`
+    #include <aomap_fragment>
+    reflectedLight.indirectDiffuse *= ${crown?'mix(1.,ridgeAndOcclusion.y,wood)':'barkFinish.z'};
+   `).replace('#include <roughnessmap_fragment>',`
     #include <roughnessmap_fragment>
     ${crown?'roughnessFactor=mix(roughnessFactor,mix(.65,1.,barkSample.a),wood);':'roughnessFactor=mix(.65,1.,barkFinish.x);'}
    `).replace('#include <color_fragment>',`
@@ -80,12 +87,13 @@ function createOakView(T,scene){
     vec3 weightsByHeight=vec3(1.-smoothstep(7.5,12.5,elevation),0.,smoothstep(32.5,37.5,elevation));
     weightsByHeight.y=1.-weightsByHeight.x-weightsByHeight.z;
     vec4 barkSample=vec4(0.);
-    ridge=0.;
+    vec2 ridgeAndOcclusion=vec2(0.);
     ${['x','y','z'].map((axis,i)=>`
     if(weightsByHeight.${axis}>0.){
      barkSample+=weightsByHeight.${axis}*woodProjection(albedo${i},p,blend);
-     ridge+=weightsByHeight.${axis}*woodProjection(ridge${i},p,blend).r;
+     ridgeAndOcclusion+=weightsByHeight.${axis}*woodProjection(ridge${i},p,blend).rg;
     }`).join('')}
+    ridge=ridgeAndOcclusion.x;
     float moss=.62*smoothstep(.62,.90,fleck);
     vec3 albedo=mix(barkSample.rgb*1.45,vec3(.13,.20,.056),moss);
     albedo*=.53+.59*smoothstep(.0,.86,ridge);
@@ -131,7 +139,7 @@ function createOakView(T,scene){
  function install(layer,mesh){
   const geometry=new T.BufferGeometry()
   for(const name of ['position','color'])geometry.setAttribute(name,new T.BufferAttribute(mesh[name],3))
-  geometry.setAttribute('finish',new T.BufferAttribute(mesh.finish,2))
+  geometry.setAttribute('finish',new T.BufferAttribute(mesh.finish,3))
   geometry.setIndex(new T.BufferAttribute(mesh.index,1))
   if(mesh.normal)geometry.setAttribute('normal',new T.BufferAttribute(mesh.normal,3))
   else geometry.computeVertexNormals()
@@ -139,7 +147,7 @@ function createOakView(T,scene){
   layer.mesh.geometry=geometry
  }
  const stream=createBarkStream(T,layers,install)
- return stream
+ return {...stream,updateLeaves}
 }
 
 // Keep a single build in flight. A jump can cancel it and immediately rebuild
@@ -190,7 +198,7 @@ function createBarkStream(T,layers,install){
   pending=job
   const coords=center.toArray()
   if(useWorker){
-   if(!worker)worker=new Worker('oak-relief.js?v=26')
+   if(!worker)worker=new Worker('oak-relief.js?v=34')
    worker.onmessage=e=>finish(job,e.data.mesh)
    worker.onerror=()=>{
     if(pending!==job)return
@@ -228,9 +236,10 @@ function terminalCrown(T,material){
   }
  }
  function leaf(p,a,clearance){
-  const d=new V(Math.sin(a),random()-.38,Math.cos(a)).normalize()
-  const side=new V(Math.cos(a),random()-.5,-Math.sin(a)).normalize()
-  const length=3.2+random()*3.6,green=.2+random()*.24
+  const pitch=(-72+90*(random()+random())*.5)*Math.PI/180
+  const d=new V(Math.sin(a)*Math.cos(pitch),Math.sin(pitch),Math.cos(a)*Math.cos(pitch))
+  const side=new V(Math.cos(a),0,-Math.sin(a)).applyAxisAngle(d,(random()-.5)*1.32)
+  const length=oakLeafMin+random()*(oakLeafMax-oakLeafMin),green=.2+random()*.24
   // Leave room for the beetle on the bark even where shoots cross the fork.
   for(const t of [0,.5,1]){
    const q=p.clone().addScaledVector(d,length*t)
@@ -239,7 +248,7 @@ function terminalCrown(T,material){
   const widths=[0,.08,.06,.15,.11,.2,.135,.22,.16,.2,.12,.14,.08,0]
   widths.forEach((width,j)=>{
    const t=j/(widths.length-1),rib=p.clone().addScaledVector(d,length*t)
-   rib.y+=length*(.12*Math.sin(Math.PI*t)-.13*t*t)
+   rib.y+=length*.12*Math.sin(Math.PI*t)
    for(let k=-1;k<=1;k++){
     const v=rib.clone().addScaledVector(side,k*width*length)
     v.y-=Math.abs(k)*width*length*.29
@@ -264,9 +273,9 @@ function terminalCrown(T,material){
     const end=start.clone().addScaledVector(d,len)
     stem([start,mid,end],[.52,.29,.055],6)
     const clearance=OakSurface.field(mid.x,mid.y,mid.z,22)
-    for(let j=0;j<16;j++){
-     const p=mid.clone().lerp(end,j/15)
-     leaf(p,a+j*2.4,clearance)
+    for(let j=0;j<52;j++){
+     const p=mid.clone().lerp(end,1-(1-(j+.5)/52)**1.45)
+     leaf(p,a+(j%2?1:-1)*(.7+random()*1.2),clearance)
     }
    }
   }
@@ -279,101 +288,107 @@ function terminalCrown(T,material){
  return new T.Mesh(g,material)
 }
 
-// Blender exports five anchors per leaf. Expand each instance with the nine
-// cross-sections of the original folded blade from tools/live_oak.py.
-function installOakLeaves(T,scene,geometry){
- const widths=[0,.14,.095,.215,.16,.21,.11,.15,0]
- const positions=[],triangles=[]
- widths.forEach((width,row)=>{
-  for(let side=-1;side<=1;side++){
-   positions.push(side*width,40*(.12*Math.sin(row*.39)-Math.abs(side)*width*.42),row/8)
-  }
-  if(row){
-   for(let col=0;col<2;col++){
-    const k=(row-1)*3+col
-    triangles.push(k,k+3,k+4,k,k+4,k+1)
-   }
-  }
- })
- const blade=new T.BufferGeometry()
- blade.setAttribute('position',new T.Float32BufferAttribute(positions,3))
- blade.setIndex(triangles)
- blade.computeVertexNormals()
- const foliage=new T.MeshStandardMaterial({side:T.DoubleSide,roughness:.93})
- // Transmitted sunlight warms leaves seen against the high summer sun.
- foliage.onBeforeCompile=shader=>{
-  shader.fragmentShader=shader.fragmentShader.replace('#include <lights_fragment_end>',`
-    #include <lights_fragment_end>
-    vec3 summerSun=normalize(mat3(viewMatrix)*vec3(.30,.91,-.28));
-    float backlight=smoothstep(-.25,.9,dot(-normalize(vViewPosition),summerSun));
-    reflectedLight.indirectDiffuse+=diffuseColor.rgb*vec3(.83,.72,.18)*
-      (.13+.87*backlight)*abs(dot(normal,summerSun));
+// Shared mature sprays have one detailed mesh and six atlas-backed alternatives.
+// Instance lists change only when the camera crosses a distance or angle boundary.
+function installOakLeaves(T,scene){
+ const {pos,tris,palette,instances}=oakFoliage
+ const atlas=new T.TextureLoader().load(oakCardImage)
+ atlas.colorSpace=T.SRGBColorSpace
+ atlas.anisotropy=4
+ const cards=new T.MeshLambertMaterial({map:atlas,alphaTest:.32,side:T.DoubleSide})
+ const leaves=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
+ const breeze={value:0}
+ for(const material of [cards,leaves])material.onBeforeCompile=shader=>{
+  shader.uniforms.oakTime=breeze
+  shader.vertexShader='uniform float oakTime;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+   #include <begin_vertex>
+   vec3 origin=instanceMatrix[3].xyz;
+   float gust=sin(oakTime*1.15+dot(origin.xz,vec2(.011,.005)))+.35*sin(oakTime*2.1+origin.z*.013);
+   transformed.x+=gust*length(position)*(.012+.042*smoothstep(180.,1880.,origin.y));
   `)
  }
- const coords=geometry.attributes.position,colors=geometry.attributes.color
- const indices=geometry.index.array,wood=[],groups=new Map(),twigs=[]
- let leafOrdinal=0
- const base=new T.Vector3(),side=new T.Vector3(),tip=new T.Vector3(),right=new T.Vector3()
- const up=new T.Vector3(0,1,0),matrix=new T.Matrix4(),color=new T.Color()
- for(let i=0;i<indices.length;){
-  const b=indices[i]
-  if(colors.getY(b)<=colors.getX(b)){
-   wood.push(b,indices[i+1],indices[i+2])
-   i+=3
-   continue
-  }
-  // Anchor order is base, left edge, midrib, right edge, tip.
-  base.fromBufferAttribute(coords,b)
-  side.fromBufferAttribute(coords,b+1)
-  right.fromBufferAttribute(coords,b+3)
-  side.subVectors(right,side).multiplyScalar(1/(2*widths[4]))
-  tip.fromBufferAttribute(coords,b+4).sub(base)
-  tip.y-=40*.12*Math.sin(8*.39)
-  matrix.makeBasis(side,up,tip).setPosition(base)
-  color.fromBufferAttribute(colors,b)
-  const cell=[base.x,base.y,base.z].map(v=>Math.floor(v/200)).join(',')
-  if(!groups.has(cell))groups.set(cell,[])
-  const cluster=groups.get(cell)
-  cluster.push([matrix.clone(),color.clone()])
-  // Grow one slender side shoot from selected existing leaf attachments.
-  if(leafOrdinal++%21===0){
-   const angle=leafOrdinal*2.39996
-   const direction=tip.clone().normalize().applyAxisAngle(up,.6*Math.sin(angle))
-   direction.y+=.26
-   direction.normalize()
-   const length=tip.length()*(1.3+.45*Math.sin(angle))
-   const center=base.clone().addScaledVector(direction,length*.5)
-   const radius=.20+.009*length
-   twigs.push(new T.Matrix4().compose(center,new T.Quaternion().setFromUnitVectors(up,direction),
-                                      new T.Vector3(radius,length,radius)))
-   for(let j=0;j<8;j++){
-    const t=(j+1)/9,turn=angle+j*2.4
-    const end=base.clone().addScaledVector(direction,t*length)
-    const scale=.38+.14*Math.sin(turn)
-    const newSide=side.clone().applyAxisAngle(up,turn).multiplyScalar(scale)
-    const newTip=tip.clone().applyAxisAngle(up,turn).multiplyScalar(scale)
-    newTip.y+=.12*length
-    cluster.push([new T.Matrix4().makeBasis(newSide,up.clone().multiplyScalar(scale),newTip).setPosition(end),color.clone()])
-   }
-  }
-  i+=12
- }
- const twigMesh=new T.InstancedMesh(new T.CylinderGeometry(.18,1,1,5),
-   new T.MeshLambertMaterial({color:0x645037}),twigs.length)
- twigs.forEach((transform,i)=>twigMesh.setMatrixAt(i,transform))
- twigMesh.castShadow=twigMesh.receiveShadow=true
- twigMesh.computeBoundingSphere()
- scene.add(twigMesh)
- geometry.setIndex(wood)
- for(const instances of groups.values()){
-  const mesh=new T.InstancedMesh(blade,foliage,instances.length)
-  instances.forEach(([transform,tint],i)=>{
-   mesh.setMatrixAt(i,transform)
-   mesh.setColorAt(i,tint)
-  })
+ function makeBatch(geometry,material){
+  const mesh=new T.InstancedMesh(geometry,material,instances.length)
+  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  mesh.count=0
   mesh.castShadow=mesh.receiveShadow=true
-  mesh.computeBoundingSphere()
+  // A batch's contents move between LODs. The shader draws just its active prefix.
+  mesh.frustumCulled=false
   scene.add(mesh)
+  return mesh
+ }
+ const positions=[],colors=[]
+ for(const [a,b,c,tint] of tris){
+  for(const vertex of [a,b,c]){
+   positions.push(...pos[vertex])
+   colors.push(...palette[tint])
+  }
+ }
+ const detailed=new T.BufferGeometry()
+ detailed.setAttribute('position',new T.Float32BufferAttribute(positions,3))
+ detailed.setAttribute('color',new T.Float32BufferAttribute(colors,3))
+ detailed.computeVertexNormals()
+ const batches=[makeBatch(detailed,leaves)]
+ const axes=[[2,1,0],[0,2,1],[0,1,2]]
+ for(const medium of [true,false]){
+  axes.forEach(([u,v,d],axis)=>{
+   const vertices=[],uv=[],index=[]
+   const first=medium?0:10,end=medium?10:11
+   for(let g=first;g<end;g++){
+    const [x,y,w,h,depth]=oakCards[axis][g]
+    const base=vertices.length/3
+    for(const [s,t] of [[0,0],[1,0],[1,1],[0,1]]){
+     const p=[0,0,0]
+     p[u]=x+s*w;p[v]=y+t*h;p[d]=depth
+     vertices.push(...p)
+     uv.push((g+(2.5+155*s)/160)/11,1-(axis+(157.5-155*t)/160)/3)
+    }
+    index.push(base,base+1,base+2,base,base+2,base+3)
+   }
+   const geo=new T.BufferGeometry()
+   geo.setAttribute('position',new T.Float32BufferAttribute(vertices,3))
+   geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2))
+   geo.setIndex(index);geo.computeVertexNormals()
+   batches.push(makeBatch(geo,cards))
+  })
+ }
+ const sprays=instances.map(([x,y,z,yaw])=>({
+  x,y,z,cos:Math.cos(yaw),sin:Math.sin(yaw),batch:-1,
+  matrix:new T.Matrix4().makeRotationY(yaw).setPosition(x,y,z)
+ }))
+ const last=new T.Vector3(Infinity,Infinity,Infinity)
+ return (camera,time)=>{
+  breeze.value=time
+  if(camera.distanceToSquared(last)<1)return
+  last.copy(camera)
+  let changed=false
+  for(const s of sprays){
+   const dx=camera.x-s.x,dy=camera.y-s.y,dz=camera.z-s.z
+   const distance=dx*dx+dy*dy+dz*dz
+   const near=s.batch===0?115:95
+   const mid=s.batch>=1&&s.batch<=3?435:390
+   let batch=0
+   if(distance>near*near){
+    const x=Math.abs(dx*s.cos-dz*s.sin),y=Math.abs(dy),z=Math.abs(dx*s.sin+dz*s.cos)
+    let axis=x>y&&x>z?0:y>z?1:2
+    if(s.batch>0){
+     const old=(s.batch-1)%3
+     if([x,y,z][old]*1.18>=Math.max(x,y,z))axis=old
+    }
+    batch=(distance<mid*mid?1:4)+axis
+   }
+   if(batch!==s.batch){s.batch=batch;changed=true}
+  }
+  if(!changed)return
+  batches.forEach(mesh=>mesh.count=0)
+  for(const s of sprays){
+   const mesh=batches[s.batch]
+   mesh.setMatrixAt(mesh.count++,s.matrix)
+  }
+  for(const mesh of batches){
+   mesh.visible=mesh.count>0
+   mesh.instanceMatrix.needsUpdate=true
+  }
  }
 }
 

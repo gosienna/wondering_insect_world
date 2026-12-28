@@ -6,13 +6,13 @@ Open index.html in a desktop WebGL browser. Three.js r160 is bundled under vendo
 
 The game opens on the mature oak exported from the Blender growth study. Drag to orbit and scroll to zoom. Choose a beetle and click Start climbing or press W to begin on an exposed root. Press O to pause and inspect the whole oak, then O again to resume.
 
-Hold W to turn and walk toward the center of the view. Tap E to sprint forward at twice the usual pace for 0.6 seconds. S cancels the sprint. Drag while walking to steer, or drag while stopped to look around. S backs up, A/D turn and scrolling zooms. R returns you to the starting root and resets the camera.
+Hold W to turn and walk toward the center of the view. Tap E to sprint forward at twice the usual pace for 0.6 seconds. S cancels the sprint. Drag while walking to steer, or drag while stopped to look around. Keep dragging up past the bark to look into the crown. S backs up, A/D turn and scrolling zooms. R returns you to the starting root and resets the camera.
 
 Hold the up or down arrow to raise or lower the head, and left or right to turn it. The prothorax pitches with the head, and both return to rest on release. For the stag beetle, hold Q to open the jaws or C to close them. The angle limits are at the top of neck.js. Lowering stops where the head would touch the ground.
 
 For contact inspection press F and Space, then drag to a side view. Cyan dots should stay fixed on the ground while amber dots indicate the next footholds. Space toggles 22% speed. Three nested grids generate relief around the beetle from the same procedural oak used for foot placement. A background worker updates the grids on HTTP. The offline file version builds them on the main thread. World-space texture projections keep grain and fissures visible on distant wood. Run `node test-relief.cjs` to check the grids for tears at a root, the trunk and a fork.
 
-Run `node test-oak.cjs` to verify both beetles cross from the root to the trunk. Run `node test.cjs` to check tripod support, terrain clearance, rigid segment lengths and settling across twelve starting headings on controlled slopes, that swinging feet clear a log and a ledge, and that at least three feet stay anchored in world space as each species climbs the middle trunk. Run `node test-trunk.cjs` to send both beetles down, backward and a full lap each way around the middle trunk. See the [giant tree build plan](plans/GIANT_TREE_BUILD_PLAN.md) for design and future steps. gait.js owns simulation and world.js handles rendering and input.
+Run `node test-oak.cjs` to verify both beetles cross from the root to the trunk. Run `node test.cjs` to check tripod support, terrain clearance, rigid segment lengths and settling across twelve starting headings on controlled slopes, that swinging feet clear a log and a ledge, and that at least three feet stay anchored in world space as each species climbs the middle trunk. Run `node test-trunk.cjs` to send both beetles down, backward and a full lap each way around the middle trunk. See the [giant tree build plan](GIANT_TREE_BUILD_PLAN.md) for design and future steps. gait.js owns simulation and world.js handles rendering and input.
 
 The amber dot on the tree map tracks the beetle during climbing. Click the map to switch between side and overhead views.
 
@@ -22,18 +22,20 @@ Press **T** to enable test mode from either view. Click a destination or press *
 
 ## Editing the spreading oak
 
+See the [oak generation guide](OAK_TREE_GENERATION.md) for the shape, foliage, and export pipeline.
+
 Open `assets/blender/english-oak-curved.blend` at frame 480. The earlier growth study is preserved separately. After restarting Blender, open `tools/oak_panel.py` in the Blender Text Editor and choose Run Script to register the **Oak** tab for this session.
 
-In the 3D viewport press N and select **Oak**. Set **Trunk leaders** to 2–6 for a divided crown or 1 for a single trunk. The current oak splits at 5 m into four leaders. **Leader spread** sets how far those stems fan out. In the multi-leader layout the five reach sliders control the horizontal distance from a parent stem to a bough tip, with interpolation by branch attachment height. The current base, lower, middle, upper and top settings are 24, 20, 16, 11 and 6 m. Actual lengths vary slightly for asymmetry.
+In the 3D viewport press N and select **Oak**. Set **Trunk leaders** to 2–6 for a divided crown or 1 for a single trunk. The current oak splits at 5 m into four leaders. **Leader spread** sets how far those stems fan out. In the multi-leader layout the seven reach sliders control the horizontal distance from a parent stem to a bough tip, with interpolation by branch attachment height. The current settings from the lowest boughs to the crown are 35, 30, 25, 20, 15, 5, and 2 m. Actual lengths vary slightly for asymmetry.
 
 Use **Branch curvature** to control sideways sweep and vertical dip. **Bend variation** changes how much individual branches differ, and **Branch seed** reshuffles the bends independently of the roots. Current values are 1.0, 0.56 and 193. Regenerate the shape to apply changes.
 
 The base diameter is 6 m. Use **Root rise**, **Root thickness** and **Root reach** to adjust the overall flare. **Root variation** sets the differences between roots. Change **Root seed** for another arrangement. The growth curves remain editable at frame 160. Frame 161 onward displays a fused trunk and root mesh. Export rebuilds that mesh from the curves, so make manual edits on the source curves.
 
-Set **Main branches** (8–36) and **Forks per branch** (1–2) and click **Regenerate shape**. Changing any count creates a separate scene and preserves the previous layout. The current canopy uses 26 branches with two forks each. Larger angles from vertical make the lower branches flatter. Regenerating with unchanged counts replaces manual edits to the main curves. Save the Blender file separately to keep changes.
+Set **Main branches** (8–72) and **Fork spacing** (2–8 m) and click **Regenerate shape**. Any change to the number of limbs creates a separate scene and preserves the previous layout. The current canopy uses 72 branches that fork about every 3 m. Larger angles from vertical make the lower branches flatter. Regenerating the same layout replaces manual edits to the main curves. Save the Blender file separately to keep changes.
 
 Choose **Export to game** to update the local GLB, climbing paths and visible crown together, then reload the game. The browser uses the two JavaScript assets. Keep the first exposed root intact for spawning.
 
 ### Bark relief
 
-The game uses the geometry and material from the Meshy Ancient Bark Ridges sample. See the [oak bark geometry plan](plans/TREE_BARK_GEOMETRY.md) for the Blender preparation, bake command, branch mapping and climbing checks.
+The game uses the geometry and material from the Meshy Ancient Bark Ridges sample. See the [oak bark geometry plan](TREE_BARK_GEOMETRY.md) for the Blender preparation, bake command, branch mapping and climbing checks.

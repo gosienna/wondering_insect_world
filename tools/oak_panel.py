@@ -15,15 +15,18 @@ controls=[
     ('curvature','Branch curvature',1.,0.,1.6),
     ('bend_variation','Bend variation',.56,0.,.9),
     ('angle','Lower angle from vertical (°)',81.,68.,87.),
-    ('first','First branch (m)',5.,3.,8.)]
+    ('first','First branch (m)',5.,3.,8.),
+    ('fork_spacing','Fork spacing (m)',3.,2.,8.)]
 
 controls.extend([
     ('spread','Leader spread (m)',12.,5.,18.),
-    ('low','Base reach (m)',24.,6.,32.),
-    ('lower','Lower reach (m)',20.,5.,30.),
-    ('middle','Middle reach (m)',16.,4.,28.),
-    ('upper','Upper reach (m)',11.,3.,24.),
-    ('top','Top reach (m)',6.,2.,18.)])
+    ('low','Base reach (m)',35.,6.,40.),
+    ('lower','Lower reach (m)',30.,5.,36.),
+    ('lower_middle','Lower-middle reach (m)',25.,4.,32.),
+    ('middle','Middle reach (m)',20.,4.,28.),
+    ('upper_middle','Upper-middle reach (m)',15.,3.,26.),
+    ('upper','Upper reach (m)',5.,3.,24.),
+    ('top','Top reach (m)',2.,2.,18.)])
 
 class OAK_OT_rebuild(bpy.types.Operator):
     bl_idname='oak.rebuild'
@@ -33,44 +36,25 @@ class OAK_OT_rebuild(bpy.types.Operator):
     def execute(self,context):
         scene=context.scene
         settings={key:getattr(scene,'oak_'+key) for key,*_ in controls}
-        settings.update(branch_seed=scene.oak_branch_seed,seed=scene.oak_seed,leaders=scene.oak_leaders,branches=scene.oak_branches,forks=scene.oak_forks)
-        if (scene.oak_leaders!=scene.get("generated_leaders",1) or
-                scene.oak_branches!=scene.get('generated_branches',12) or
-                scene.oak_forks!=scene.get('generated_forks',1)):
+        settings.update(branch_seed=scene.oak_branch_seed,seed=scene.oak_seed,leaders=scene.oak_leaders,branches=scene.oak_branches)
+        paths=dict(shape(**settings))
+        curves={o['oak_path']:o for o in scene.objects if 'oak_path' in o}
+        if set(curves)!=set(paths) or any(len(curves[k].data.splines[0].points)!=len(v) for k,v in paths.items()):
             # Keep the current arrangement for comparison when topology changes.
             study=runpy.run_path(str(tools/'live_oak.py'),
                    init_globals={'settings':settings,'from_panel':True})
             study['scene'].name='English oak • %d leaders'%scene.oak_leaders
             self.report({'INFO'},'New branch layout created in a separate scene.')
             return {'FINISHED'}
-        paths=dict(shape(**settings))
-        curves={o['oak_path']:o for o in scene.objects if 'oak_path' in o}
-        # Old trees store one point per attachment. Keep those logical indices
-        # for foliage, even after adding intermediate points for smooth bends.
-        old_points={}
-        for key,obj in curves.items():
-            pts=obj.data.splines[0].points
-            if key.startswith(('Bough ','Fork ','Inner fork ')) and len(pts) in (4,7) and key in paths:
-                old_points[key]=[obj.matrix_world @ point.co.xyz for point in pts]
-                pts.add(len(paths[key])-len(pts))
-            if key.startswith('Root ') and len(obj.data.splines[0].points)==5:
-                obj.data.splines[0].points.add(3)
-        if set(curves)!=set(paths) or any(len(curves[k].data.splines[0].points)!=len(v) for k,v in paths.items()):
-            self.report({'ERROR'},'Curve count changed. Export your manual changes instead.')
-            return {'CANCELLED'}
         delta={}
         for key,path in paths.items():
             obj=curves[key]
             for i,(point,(x,y,z,r)) in enumerate(zip(obj.data.splines[0].points,path)):
                 new=Vector((x,-z,y))
-                stride=generator['SUBDIVISIONS'] if key.startswith(('Bough ','Fork ','Inner fork ')) else 1
-                if i%stride==0:
-                    k=i//stride
-                    old=old_points[key][k] if key in old_points else obj.matrix_world @ point.co.xyz
-                    delta[key+':'+str(k)]=new-old
+                delta[key+':'+str(i)]=new-obj.matrix_world @ point.co.xyz
                 point.co=(*(obj.matrix_world.inverted() @ new),1)
                 point.radius=r
-            delta[key+':-1']=delta[key+':'+str((len(path)-1)//stride)]
+            delta[key+':-1']=delta[key+':'+str(len(path)-1)]
         for obj in scene.objects:
             if obj.get('oak_anchor'): obj.location+=delta[obj['oak_anchor']]
         scene.frame_set(480)
@@ -110,9 +94,8 @@ class OAK_PT_shape(bpy.types.Panel):
             if key=='bend_variation': layout.prop(context.scene,'oak_branch_seed')
             if key=='variation': layout.prop(context.scene,'oak_seed')
         layout.prop(context.scene,'oak_branches',slider=True)
-        layout.prop(context.scene,'oak_forks',slider=True)
-        layout.label(text='New counts create a separate scene.')
-        layout.label(text='Same counts reset curve edits.')
+        layout.label(text='A new branch layout creates a separate scene.')
+        layout.label(text='The same layout resets curve edits.')
         layout.operator('oak.rebuild')
         layout.operator('oak.export_game')
 
@@ -121,8 +104,7 @@ for key,label,default,lo,hi in controls:
 bpy.types.Scene.oak_branch_seed=bpy.props.IntProperty(name='Branch seed',default=193,min=0,max=9999)
 bpy.types.Scene.oak_seed=bpy.props.IntProperty(name='Root seed',default=72,min=0,max=9999)
 bpy.types.Scene.oak_leaders=bpy.props.IntProperty(name='Trunk leaders',default=1,min=1,max=6)
-bpy.types.Scene.oak_branches=bpy.props.IntProperty(name='Main branches',default=12,min=8,max=36)
-bpy.types.Scene.oak_forks=bpy.props.IntProperty(name='Forks per branch',default=1,min=1,max=2)
+bpy.types.Scene.oak_branches=bpy.props.IntProperty(name='Main branches',default=12,min=8,max=72)
 for cls in (OAK_OT_rebuild,OAK_OT_export,OAK_PT_shape):
     old=getattr(bpy.types,cls.__name__,None)
     if old: bpy.utils.unregister_class(old)

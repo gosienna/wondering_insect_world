@@ -10,7 +10,7 @@ Build a tree 1,000 beetle body lengths tall in Three.js. Start the beetle at the
 
 ## 1. Build the oak in Blender and replace the sand and flat bark scenes
 
-- [ ] Use Blender curves or Geometry Nodes to shape a gently tapered trunk with 12 exposed roots and 26 twisting main branches with two forks each. Start the first bough at 5 m with an 81° angle from vertical and a 24 m target reach. Split the trunk into four spreading leaders and reduce reach to 6 m at the top. Keep the editable source in `assets/blender/`.
+- [ ] Use Blender curves or Geometry Nodes to shape a gently tapered trunk with 12 exposed roots and 36 twisting main branches with two forks each. Start the first bough at 5 m with an 81° angle from vertical and a 35 m target reach. Split the trunk into four spreading leaders and use seven reach targets of 35, 30, 25, 20, 15, 5, and 2 m from base to crown. Keep the editable source in `assets/blender/`.
 - [ ] Export a lightweight GLB targeting 30,000–80,000 triangles for the base tree. Verify scale against both beetles in Three.js and reserve fine bark geometry for streaming.
 - [ ] Give the trunk continuous surface coordinates around its circumference and along its length. Mark the spawn point and a route to the canopy. Verify the seam wraps cleanly after export.
 - [x] Make the giant tree the only playable scene. Spawn the beetle at the base facing up the trunk.
@@ -34,7 +34,7 @@ Build a tree 1,000 beetle body lengths tall in Three.js. Start the beetle at the
 
 On HTTP the stream builds one mesh at a time in a worker. New patch centers lead the beetle along its measured movement by up to one second, capped at 20 cells for each resolution. Jumping to a distant checkpoint cancels the previous build. Local file playback uses the same scheduler with synchronous generation.
 
-`node test-stream.cjs` checks scheduling over a simulated 50 m descent and return, including a checkpoint jump with an unfinished build. It uses an immediate mock worker. Hardware frame times, GPU memory and full-route playability still need a live climb. The relief test now checks for tears in the bark height and triangles joining distant cells. All nine sampled patches pass. Their longest edges are real groove walls.
+`node test-stream.cjs` checks scheduling over a simulated 50 m descent and return, including a checkpoint jump with an unfinished build. It uses an immediate mock worker. Hardware frame times, GPU memory and full-route playability still need a live climb. The relief test now checks for tears in the bark height and triangles joining distant cells. All nine sampled patches pass. Blending the projections of adjacent root segments fixed a measured height discontinuity. The longest edge of the fine root mesh fell from 1.33 to 0.39 game units.
 
 | Distance from beetle in body lengths | Initial level of detail |
 | --- | --- |
@@ -63,11 +63,12 @@ Still to check: laps near the base (deep grooves stopped a level lap there), the
 
 ## 4. Combine scanned oak bark with procedural relief
 
-- [ ] Use English oak bark as the visual reference. Slightly exaggerate the depth of selected furrows to form winding paths between irregular bark plates. Keep a continuous climbable route to the first fork.
-- [ ] Photograph a measured section of deeply furrowed oak bark from overlapping angles in diffuse light and reconstruct it with photogrammetry. Alternatively, source a licensed scan from Poly Haven or ambientCG. Record its scale, source and license.
-- [ ] Bake a tileable material with base color, height, normal, roughness and ambient occlusion maps. Keep the dense scan out of the game download.
-- [ ] Adapt `bark.js` to combine the height map with seeded variation in plate shape and spacing. Use the same displaced triangles for visible ridges and foot contact. Reserve fine grain for shading.
-- [ ] Inspect the bark at beetle eye level for repetition, seams and sliding feet. Recheck contact as patches change detail.
+- [x] Use the supplied English oak photos as visual reference. Wrap the three supplied Meshy models’ baked material around the tree and exaggerate selected furrows into winding channels.
+- [ ] Validate a continuous playable route from the root to the first major fork.
+- [ ] Replace or supplement the Meshy references with a measured or licensed scan. Record the physical scale, source and license. The current tiles represent a nominal 40 cm of bark in game.
+- [x] Bake tileable base color, height, and roughness from the source models. Use their normal-map detail strength for fine bump shading. Derive tileable ambient occlusion from the height tiles and blend it with the material at every elevation. Ship the compact tiles without the source GLBs.
+- [ ] Unify displaced triangle geometry and foot contact. `oak-surface.js` currently supplies the same deterministic height function to the gait and the render mesh. The fine mesh approximates that function. Raycasts over three beetle-sized footprints measured a worst sampled gap of 3.34 mm.
+- [ ] Finish beetle-eye inspection for repetition, seams and sliding feet across detail boundaries. The updated bark rendered at the starting root and the middle trunk in a short browser playtest.
 
 ## 5. Extend climbing to roots and branches
 

@@ -13,6 +13,7 @@ span{display:inline-block;background:#102317ba;padding:5px 12px;border:1px solid
 select{pointer-events:auto;background:#271f18b8;color:white;border:1px solid #ffffff88;border-radius:6px;padding:5px 7px;cursor:pointer;font:600 13px system-ui}
 header small{letter-spacing:.13em;text-transform:uppercase}
 header{filter:drop-shadow(0 1px 4px #32201499)}
+#forest-sound{position:absolute;right:4%;bottom:8.5rem;z-index:2} body:not(.wide) #forest-sound{right:4%;bottom:auto;top:5.7rem} body:has(#stops:not([hidden])) #forest-sound{visibility:hidden}
 </style>
 <style>
 #view{position:absolute;bottom:12%;left:50%;transform:translateX(-50%);padding:12px 24px;background:#193825;color:#fffde0;border:1px solid #ffffff90;border-radius:50px;font:600 15px system-ui;cursor:pointer;z-index:2}
@@ -37,6 +38,7 @@ footer span{max-width:93%}
 #map-marker{position:absolute;transform:translate(-50%,-50%);width:9px;height:9px;background:#ffab29;border:2px solid white;border-radius:50%;box-shadow:0 0 0 2px #412508,0 0 0 6px #ffae324a,0 0 13px #ffad39}
 @media(max-height:600px){#tree-map{bottom:90px;width:132px}#test:has(#toggleTest[aria-expanded=true])~#tree-map{right:auto;left:4%}}
 #stops b{color:#f4e8ad;font-weight:500}
+#forest-sound{position:absolute;right:4%;bottom:8.5rem;z-index:2} body:not(.wide) #forest-sound{right:4%;bottom:auto;top:5.7rem} body:has(#stops:not([hidden])) #forest-sound{visibility:hidden}
 </style>
 <body class="wide">
 <header><div id="intro"><small>Wondering Insect · 01</small><h1>English oak</h1><i>Quercus robur　·　50 m</i><br><br></div><small><label for="beetle">Beetle</label> <select id="beetle"><option value="stag">Stag beetle</option><option value="unicorn" selected>Unicorn beetle</option></select></small><h1 id="beetle-name">Stag beetle</h1><div id="hint">English oak</div></header>
@@ -44,10 +46,11 @@ footer span{max-width:93%}
 <button id="toggleTest" aria-expanded="false" aria-controls="stops">Test mode · T</button>
 <div id="stops" hidden></div>
 </nav>
+<button id="forest-sound" aria-pressed="true">Sound on</button>
 <button id="tree-map" aria-label="Beetle location on oak. Switch between side and top views">
  <span><canvas id="map-art" width="576" height="522"></canvas><i id="map-marker"></i></span>
  <strong><small id="map-view">SIDE VIEW</small><output id="map-height" aria-live="off"></output></strong>
 </button>
 <button id="view">Start climbing　↑</button>
 <footer><span id="widehelp">Drag to orbit　 ·　 Scroll to zoom　 ·　 W to climb</span><div id="status"></div><span id="play">W　Forward　 ·　 E　Sprint　 ·　 S　Back　 ·　 A D　Turn　 ·　 ↑ ↓　Head lift / lower　 ·　 ← →　Head turn　 ·　 <b id="jaw-keys" hidden>Q C　Jaws open / close　 ·　 </b>Drag　Orbit　 ·　 Scroll　Zoom　 ·　 F　Feet　 ·　 Space　Slow　 ·　 R　Reset</span></footer>
-<script src="vendor/three.min.js"></script><script src="assets/oak-paths.js?v=15"></script><script src="assets/oak-crown.js?v=15"></script><script src="assets/oak-height.js?v=4"></script><script src="oak-surface.js?v=24"></script><script src="oak-relief.js?v=26"></script><script src="assets/meadow-oaks.js?v=2"></script><script src="oak-view.js?v=34"></script><script src="neck.js?v=2"></script><script src="gait.js?v=26"></script><script src="assets/stag-model.js?v=2"></script><script src="stag.js?v=7"></script><script src="assets/unicorn-model.js"></script><script src="unicorn.js?v=3"></script><script src="minimap.js"></script><script src="assets/summer-sky.js"></script><script src="world.js?v=20"></script>
+<script src="vendor/three.min.js"></script><script src="assets/oak-paths.js?v=21"></script><script src="assets/oak-crown.js?v=23"></script><script src="assets/oak-height.js?v=4"></script><script src="oak-surface.js?v=26"></script><script src="oak-relief.js?v=34"></script><script src="assets/meadow-oaks.js?v=2"></script><script src="assets/oak-foliage.js?v=7"></script><script src="assets/oak-cards.js?v=3"></script><script src="oak-view.js?v=47"></script><script src="neck.js?v=2"></script><script src="gait.js?v=26"></script><script src="assets/stag-model.js?v=2"></script><script src="stag.js?v=7"></script><script src="assets/unicorn-model.js"></script><script src="unicorn.js?v=3"></script><script src="minimap.js"></script><script src="assets/summer-sky.js?v=3"></script><script src="oak-life.js?v=4"></script><script src="world.js?v=29"></script>

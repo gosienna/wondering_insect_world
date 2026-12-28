@@ -21,7 +21,8 @@ def billows(x,z):
     return sum(w*noise(x*f+n*9,z*f-n*13) for n,(f,w) in enumerate(
         [(1,.52),(2.1,.255),(4.3,.128),(8.9,.060),(17.8,.027),(35,.010)]))
 
-sun=np.array([.30,.91,-.28])
+# Keep in step with sunDirection in world.js.
+sun=np.array([.07,1,-.06])
 sun/=np.linalg.norm(sun)
 phi=((np.arange(width)+.5)/width-.5)*2*np.pi
 image=np.empty((height,width,3),dtype=np.uint8)
@@ -48,6 +49,9 @@ for start in range(0,height,16):
             light=np.clip(.53+level*.38+3.3*(value-billows(cx+.09,cz-.08)),0,1)
             cloud=np.array([176,195,214])+light[:,:,None]*[79,59,35]
             sky=sky*(1-opacity[:,:,None])+cloud*opacity[:,:,None]
+    # The overhead sun burns through the thin cloud in front of it.
+    glare=np.clip(.62*np.exp((dot-1)*38)+.75*np.exp((dot-1)*650),0,1)[:,:,None]
+    sky=sky*(1-glare)+np.array([255,251,229])*glare
     image[start:start+16]=np.uint8(np.clip(sky,0,255))
 buf=BytesIO()
 Image.fromarray(image).save(buf,'WEBP',quality=91)

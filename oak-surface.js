@@ -139,8 +139,43 @@ const OakSurface = (() => {
   // Sample on the smooth wood, before displacement. Otherwise steep walls
   // feed back into the noise coordinates and shift a crack under a planted foot.
   const atlas=typeof module==='undefined'?{oakHeight,oakBarkColor,oakBarkDetail}:require('./assets/oak-height.js')
-  const {oakHeight:heights,oakBarkColor:barkColor,oakBarkDetail:barkDetail}=atlas
+  const {oakHeight:scannedHeights,oakBarkColor:barkColor,oakBarkDetail:barkDetail}=atlas
   const size=224,tileWidth=16
+  // Remove single-texel spikes before displacing the mesh. Wrap each source
+  // independently so the filter is continuous across the cylindrical UV seam.
+  const heights=new Uint8Array(scannedHeights.length)
+  const horizontal=new Float32Array(size*size)
+  for(let start=0;start<heights.length;start+=size*size){
+    for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+      const row=start+y*size
+      horizontal[y*size+x]=(scannedHeights[row+(x+size-1)%size]+2*scannedHeights[row+x]+scannedHeights[row+(x+1)%size])/4
+    }
+    for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+      heights[start+y*size+x]=Math.round((horizontal[((y+size-1)%size)*size+x]+2*horizontal[y*size+x]+horizontal[((y+1)%size)*size+x])/4)
+    }
+  }
+  // Estimate how much of the sky nearby ridges block, using eight wrapped
+  // directions at bark-grain and plate scales. Compute once per tile.
+  const barkOcclusion=new Uint8Array(heights.length)
+  const directions=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]]
+  const ranges=[2,5,12]
+  for(let start=0;start<heights.length;start+=size*size){
+    for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+      const i=start+y*size+x
+      let blocked=0
+      for(const [dx,dy] of directions){
+        let horizon=0
+        const directionLength=Math.hypot(dx,dy)
+        for(const r of ranges){
+          const u=(x+dx*r+size)%size,v=(y+dy*r+size)%size
+          const rise=(heights[start+v*size+u]-heights[i])*.83/255
+          horizon=Math.max(horizon,rise/(r*directionLength*tileWidth/size))
+        }
+        blocked+=horizon*horizon/(1+horizon*horizon)
+      }
+      barkOcclusion[i]=Math.round(255*(1-.7*blocked/directions.length))
+    }
+  }
   function layerMix(x,y,z){
     const elevation=y/40+.55*Math.sin(.013*x+.009*z)+.3*Math.sin(.007*z-.004*x)
     return smooth(clamp((elevation-7.5)/5))+smooth(clamp((elevation-32.5)/5))
@@ -199,12 +234,13 @@ const OakSurface = (() => {
       for(let k=0;k<3;k++)material[k]+=weight*texture(barkColor,3,k)
       material[3]+=weight*texture(barkDetail,2,0)
       material[4]+=weight*texture(barkDetail,2,1)
+      material[5]+=weight*texture(barkOcclusion,1,0)
     }
     // Two winding fissures share a bed, fork, then meet farther along the limb.
     const phase=2*Math.PI*u+.8*Math.sin(v*2)
     const fork=.95*smooth(clamp(1.5*Math.sin(v*2.8+.5)))
     const wall=Math.min(Math.abs(Math.sin(phase-fork)),Math.abs(Math.sin(phase+fork)))
-    const shelf=smooth(clamp((wall-.08)/.52))
+    const shelf=smooth(clamp((wall-.08)/.42))
     const crossing=smooth(clamp((Math.cos(v*3.2+Math.cos(around*2*Math.PI))-.66)/.32))
     // Short oblique fractures split neighboring ridges at different heights.
     // Periodic coordinates keep the plate pattern continuous around the limb.
@@ -307,6 +343,6 @@ const OakSurface = (() => {
     stops.push({name:'Treetop',frame:new Frame(new V(x,y+r,z),new V(0,0,-1))})
     return stops
   }
-  return {ground:base?.ground,base,checkpoints,Frame,field,grain,moss,normal,paths,crown,heights,barkColor,barkDetail,createGrain,noise}
+  return {ground:base?.ground,base,checkpoints,Frame,field,grain,moss,normal,paths,crown,heights,barkColor,barkDetail,barkOcclusion,createGrain,noise}
 })()
 if(typeof module!=='undefined')module.exports=OakSurface

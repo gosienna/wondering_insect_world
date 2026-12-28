@@ -12,10 +12,8 @@ win.scene=scene
 scene["spreading_oak"]=True
 scene["generated_leaders"]=settings.get("leaders",1)
 scene["generated_branches"]=settings.get('branches',shape['BOUGHS'])
-scene["generated_forks"]=settings.get('forks',2)
 for key,value in settings.items(): setattr(scene,'oak_'+key,value)
 scene['oak_branches']=scene['generated_branches']
-scene['oak_forks']=scene['generated_forks']
 scene.frame_start=1
 scene.frame_end=480
 scene.render.fps=24
@@ -37,7 +35,8 @@ def shoot(name,pts,stage,start,end,main=False):
     data=bpy.data.curves.new(name,'CURVE')
     data.dimensions='3D'
     data.bevel_depth=1
-    data.bevel_resolution=5 if main else 1
+    # Side branches are thin, so they need fewer faces around than the main axes.
+    data.bevel_resolution=2 if name.startswith(('Fork','Offshoot')) else 5 if main else 1
     data.use_fill_caps=True
     data.materials.append(wood)
     line=data.splines.new('POLY')
@@ -64,24 +63,25 @@ for i,(name,path) in enumerate(paths):
     elif name.startswith('Leader'):
         shoot(name,pts,1,76,150,True)
         for k in (4,6,-1):
-            ends.append((name+':'+str(k),pts[k][0],(pts[k][0]-pts[k-1][0]).normalized()))
+            ends.append((name+':'+str(k),pts[k][0],(pts[k][0]-pts[k-1][0]).normalized(),3))
     elif i<=shape['ROOTS']: shoot(name,pts,0,i*2,30+i*2,True)
     else:
-        j=int(name.split()[-1])
-        stage=2 if name.startswith('Bough') else 3
-        f=(150 if stage==2 else 236)+int(42*j/scene["generated_branches"])
+        kind,label=name.split()
+        stage=2 if kind=='Bough' else 3
+        f={'Bough':150,'Fork':236,'Offshoot':262}[kind]+int(36*int(label[:2])/scene["generated_branches"])
         shoot(name,pts,stage,f,f+36,True)
-        for k in ([-1,3,5] if stage==2 else ([-1] if name.startswith('Inner') else [-1,2])):
-            index=k*shape['SUBDIVISIONS'] if k>=0 else -1
-            ends.append((name+':'+str(k),pts[index][0],(pts[index][0]-pts[index-1][0]).normalized()))
+        # One branchlet at each evenly spaced point along the outer wood.
+        for k in shape['leafy_points'](name,path):
+            ends.append((name+':'+str(k),pts[k][0],(pts[k][0]-pts[k-1][0]).normalized(),1))
 x,y,z,_=paths[0][1][8]
-ends.append(('Heartwood:8',Vector((x,-z,y)),Vector((0,0,1))))
+ends.append(('Heartwood:8',Vector((x,-z,y)),Vector((0,0,1)),3))
 # Branchlets bend under their own weight and turn upward at the tips.
 def wiggle(s):
     return Vector([rng.uniform(-s,s) for _ in range(3)])
-clusters=[]
-for i,(anchor,origin,axis) in enumerate(ends):
-    for j in range(3):
+# Each twig carries one spray at its tip and another at its middle.
+clusters,side_clusters=[],[]
+for anchor,origin,axis,branchlets in ends:
+    for j in range(branchlets):
         d=(axis*.55+wiggle(1)+Vector((0,0,.28))).normalized()
         d.z=min(d.z,max(.01,(49.8-origin.z)/6))
         length=rng.uniform(2.0,4.5)
@@ -94,32 +94,17 @@ for i,(anchor,origin,axis) in enumerate(ends):
             base=mid.lerp(tip,k/3)
             end=base+d+wiggle(1.45)+Vector((0,0,.48))
             end.z=min(49.65,end.z)
-            shoot('Twig',[(base,.053),(base.lerp(end,.48)+wiggle(.15),.031),(end,.009)],4,f+27,f+57)
+            middle=base.lerp(end,.48)+wiggle(.15)
+            shoot('Twig',[(base,.053),(middle,.031),(end,.009)],4,f+27,f+57)
             clusters.append((anchor,end))
-# Folded lobed sprays are batched per crown, with keyframed growth at the tips.
-for i,(anchor,center) in enumerate(clusters):
-    verts=[];faces=[];colors=[]
-    for _ in range(26):
-        a=rng.random()*math.tau
-        direction=Vector((math.cos(a),math.sin(a),rng.uniform(-.75,.85)))
-        lateral=Vector((-math.sin(a),math.cos(a),rng.uniform(-.45,.45)))
-        length=rng.uniform(.42,1.55)
-        start=len(verts)
-        tint=rng.randrange(4)
-        for j,width in enumerate([0,.14,.095,.215,.16,.21,.11,.15,0]):
-            rib=direction*(length*j/8)+Vector((0,0,.12*math.sin(j*.39)))
-            for side in (-1,0,1):
-                verts.append(rib+side*width*length*lateral+Vector((0,0,-abs(side)*width*.42)))
-            if j:
-                for k in (0,1):
-                    b=start+3*(j-1)+k
-                    faces.append((b,b+3,b+4,b+1))
-                    colors.append(tint)
-    mesh=bpy.data.meshes.new('Lobed sprays')
-    mesh.from_pydata(verts,[],faces)
-    for m in greens: mesh.materials.append(m)
-    mesh.polygons.foreach_set('material_index',colors)
-    ob=bpy.data.objects.new('Leaf fan %03d'%i,mesh)
+            side_clusters.append((anchor,middle))
+# Share the full ten-shoot prototype across Blender objects and the game export.
+prototype=runpy.run_path(str(root/'tools/oak_foliage.py'))['make_spray'](greens,wood)
+foliage_rng=random.Random(351)
+for i,(anchor,center) in enumerate(clusters+side_clusters):
+    name='Leaf fan %03d'%i if i<len(clusters) else 'Leaf fan side %04d'%(i-len(clusters))
+    ob=bpy.data.objects.new(name,prototype)
+    ob.rotation_euler.z=foliage_rng.random()*math.tau
     collections[5].objects.link(ob)
     ob.location=center
     ob["oak_anchor"]=anchor

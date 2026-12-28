@@ -15,9 +15,9 @@ new T.TextureLoader().load(summerSkyImage, sky=>{
  sky.colorSpace=T.SRGBColorSpace
  scene.background=sky
 })
-const sunDirection=new T.Vector3(.30,.91,-.28).normalize()
+const sunDirection=new T.Vector3(.07,1,-.06).normalize()
 scene.fog=new T.FogExp2(0xc9e3eb,.00015)
-scene.add(new T.HemisphereLight(0xe4f2ff,0x82805b,1.06))
+scene.add(new T.HemisphereLight(0xe4f2ff,0x82805b,.86))
 const sun=new T.DirectionalLight(0xffe5b3,3.1)
 sun.castShadow=true
 // Cache the mature oak's projection so leaves high above the beetle shade
@@ -26,12 +26,13 @@ sun.target.position.set(0,820,0)
 sun.position.copy(sun.target.position).addScaledVector(sunDirection,3200)
 Object.assign(sun.shadow.camera,{left:-1820,right:1820,top:1820,bottom:-1820,near:50,far:5800})
 sun.shadow.camera.updateProjectionMatrix()
-sun.shadow.mapSize.set(2048,2048)
+sun.shadow.mapSize.set(4096,4096)
 sun.shadow.normalBias=.32
 sun.shadow.bias=-.00009
 sun.shadow.autoUpdate=false
 sun.shadow.needsUpdate=true
-const contactSun=new T.DirectionalLight(0xffe5b3,.65)
+// This light and the rim pass through the leaves, so keep both faint in the shade.
+const contactSun=new T.DirectionalLight(0xffe5b3,.35)
 contactSun.castShadow=true
 Object.assign(contactSun.shadow.camera,{left:-8,right:8,top:8,bottom:-8,near:.1,far:48})
 contactSun.shadow.camera.updateProjectionMatrix()
@@ -39,7 +40,7 @@ contactSun.shadow.mapSize.set(1024,1024)
 contactSun.shadow.normalBias=.012
 scene.add(contactSun,contactSun.target)
 scene.add(sun,sun.target)
-const rim=new T.DirectionalLight(0xc6e6ff,.75);rim.position.set(-3,2,-4);scene.add(rim)
+const rim=new T.DirectionalLight(0xc6e6ff,.5);rim.position.set(-3,2,-4);scene.add(rim)
 let seed=43
 function rand(){seed=seed*16807%2147483647;return seed/2147483647}
 const mat=(color,roughness=.62,metalness=0)=>new T.MeshStandardMaterial({color,roughness,metalness})
@@ -51,6 +52,9 @@ function oval(parent,m,x,y,z,a,b,c){
  const o=mesh(sphere,m,parent);o.position.set(x,y,z);o.scale.set(a,b,c);return o
 }
 const oak=createOakView(T,scene)
+const life=createOakLife(T,scene)
+const forestSound=createForestSound(document.getElementById('forest-sound'))
+const renderClimb=createClimbFocus(T,renderer)
 const updateMap=createTreeMap(OakSurface.paths)
 const rig=new T.Group();scene.add(rig)
 const view=document.getElementById('view')
@@ -85,6 +89,8 @@ dustGeo.setAttribute('position',new T.Float32BufferAttribute(Array.from({length:
 const dust=new T.Points(dustGeo,new T.PointsMaterial({size:.025,color:0xffefab}));rig.add(dust)
 const keys=new Set()
 let sprintTicks = 0
+// Below lowestOrbit the camera stays above the bark and tilts up instead.
+const lowestOrbit=.08
 let cameraYaw=0,pitch=.65,zoom=3.95,drag=false
 function resetClimb(destination=OakSurface.base) {
  keys.clear();drag=false
@@ -105,13 +111,14 @@ function setView(value){
  scene.fog.density=wide?.000105:.00017
  rig.visible=!wide
  contactSun.visible=!wide
- sun.intensity=wide?3.1:2.45
+ sun.intensity=wide?4.3:3.7
 }
 view.onpointerdown=e=>e.stopPropagation()
 view.onclick=()=>setView(!wide)
 const toggleTest=document.getElementById('toggleTest')
 const stops=document.getElementById('stops')
 const checkpoints=OakSurface.checkpoints()
+checkpoints.push({name:'Sap flow',frame:life.sap},{name:'Hollow knot',frame:life.hollow})
 function testMode(enabled){
  stops.hidden=!enabled
  toggleTest.setAttribute('aria-expanded',String(enabled))
@@ -140,7 +147,7 @@ onkeydown=e=>{
   if(!e.repeat)testMode(e.code==='KeyT'&&stops.hidden)
   return
  }
- if(!stops.hidden&&/^Digit[1-5]$/.test(e.code)){
+ if(!stops.hidden&&/^Digit[1-7]$/.test(e.code)){
   const stop=checkpoints[Number(e.key)-1]
   if(stop&&!e.repeat)jump(stop)
   return
@@ -159,7 +166,7 @@ onkeydown=e=>{
 onkeyup=e=>keys.delete(e.code)
 onblur=()=>{keys.clear();drag=false;sprintTicks=0}
 onpointerdown=()=>drag=true;onpointerup=()=>drag=false
-onpointermove=e=>{if(drag&&wide){az-=e.movementX*.006;elevation=T.MathUtils.clamp(elevation+e.movementY*.005,-.12,1.35)}else if(drag){cameraYaw-=e.movementX*.006;pitch=T.MathUtils.clamp(pitch+e.movementY*.005,.08,1.42)}}
+onpointermove=e=>{if(drag&&wide){az-=e.movementX*.006;elevation=T.MathUtils.clamp(elevation+e.movementY*.005,-.12,1.35)}else if(drag){cameraYaw-=e.movementX*.006;pitch=T.MathUtils.clamp(pitch+e.movementY*.005,-1.4,1.5)}}
 onwheel=e=>wide?range=T.MathUtils.clamp(range*Math.exp(e.deltaY*.001),.32,2):zoom=T.MathUtils.clamp(zoom*Math.exp(e.deltaY*.001),1.65,6)
 const label=id=>document.getElementById(id)
 let prev=performance.now(),acc=0
@@ -167,12 +174,13 @@ function frame(now){
  const dt=Math.min(.06,(now-prev)/1000)*(slow?.22:1);prev=now;time+=dt;acc+=dt
  if(wide){
   acc=0
+  life.update(camera.position,time);forestSound(.5,time)
   oak.update(surface.p,true,dt)
   const distance=range*3050*Math.max(1,1.33/camera.aspect)
   camera.position.set(Math.sin(az)*distance*Math.cos(elevation),1000+distance*Math.sin(elevation),Math.cos(az)*distance*Math.cos(elevation))
   camera.up.copy(up);camera.lookAt(0,1000,0)
   label('status').textContent=''
-  renderer.render(scene,camera);requestAnimationFrame(frame);return
+  oak.updateLeaves(camera.position,time);renderer.render(scene,camera);requestAnimationFrame(frame);return
  }
  const w=walker
  while(acc>=1/120){
@@ -205,15 +213,22 @@ function frame(now){
   o.target.material=swing?amber:cyan
   if(Math.abs(l.joint.distanceTo(l.ankle)-l.reference.lowerLength)>.0001)failures++
  })
- dust.position.y=.25*Math.sin(time*.6)
+ dust.rotation.y=.06*Math.sin(time*.13)
+ dust.position.set(.55*Math.sin(time*.37),.3*Math.sin(time*.6),.5*Math.cos(time*.42))
  rig.position.copy(surface.p);rig.quaternion.copy(surface.q)
  const player=surface.world(w.p)
+ const exposure=T.MathUtils.smoothstep(player.y/40,2,45)
+ scene.fog.density=.00024-.00013*exposure
+ scene.fog.color.setHex(0xc9e3eb).lerp(new T.Color(0xd2debd),1-exposure)
+ sun.intensity=3.5+.6*exposure
+ life.update(player,time);forestSound(exposure,time)
  oak.update(player,false,dt)
  updateMap(player)
  contactSun.target.position.copy(player);contactSun.position.copy(player).addScaledVector(sunDirection,30)
- const a=cameraYaw,r=zoom*Math.cos(pitch)
+ const orbit=Math.max(pitch,lowestOrbit)
+ const a=cameraYaw,r=zoom*Math.cos(orbit)
  const aim=player.clone().addScaledVector(surface.n,.16-w.bodyLift)
- const offset=new V(r*Math.sin(a),zoom*Math.sin(pitch)-.16,r*Math.cos(a)).applyQuaternion(surface.q)
+ const offset=new V(r*Math.sin(a),zoom*Math.sin(orbit)-.16,r*Math.cos(a)).applyQuaternion(surface.q)
  const sample=new V()
  for(let i=1;i<=32;i++){
   sample.copy(aim).addScaledVector(offset,i/32)
@@ -227,9 +242,12 @@ function frame(now){
  }
  camera.position.copy(aim).add(offset)
  camera.up.copy(surface.n)
- camera.lookAt(aim)
+ // Pivot about the camera itself for the part of the drag past the bark.
+ const sight=aim.clone().sub(camera.position)
+ const right=sight.clone().cross(surface.n).normalize()
+ camera.lookAt(sight.applyAxisAngle(right,orbit-pitch).add(camera.position))
  label('hint').textContent='English oak　·　'+(player.y/40).toFixed(2)+' m'
  label('status').textContent=(sprintTicks?'Sprint　':'')+(slow?'0.22×　':'')+(debug?'Cyan · planted　 Amber · landing　 Out of reach · '+failures:'')
- renderer.render(scene,camera);requestAnimationFrame(frame)
+ oak.updateLeaves(camera.position,time);renderClimb(scene,camera,camera.position.distanceTo(player));requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)

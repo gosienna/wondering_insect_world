@@ -4,7 +4,8 @@ const assert=require('node:assert/strict')
 // Groove walls are steep on purpose, so a long edge is not a fault by itself.
 // Check that neighbors sit in adjacent cells and that a tall edge follows
 // continuous bark instead of bridging a tear in the height function.
-for(const center of [B.base.p.toArray(),new B.Frame(new THREE.Vector3(0,120,110),new THREE.Vector3(0,1,0)).p.toArray(),B.checkpoints().find(s=>s.name==='Lower branch').frame.p.toArray()]){
+for(const frame of [B.base,new B.Frame(new THREE.Vector3(0,120,110),new THREE.Vector3(0,1,0)),B.checkpoints().find(s=>s.name==='Lower branch').frame]){
+ const center=frame.p.toArray()
  for(const [i,h] of [.08,.27,.9].entries()){
   // The builder samples the bark once per vertex, in vertex order.
   const wood=[],heights=[]
@@ -41,6 +42,31 @@ for(const center of [B.base.p.toArray(),new B.Frame(new THREE.Vector3(0,120,110)
    assert(Math.abs(bark(low+size)-bark(low))<.01,'the bark height jumps at '+p.toArray())
   }
   assert(max>0)
+  if(i===0){
+   // Compare contact and rendered triangles on a beetle-sized footprint.
+   const geometry=new THREE.BufferGeometry()
+   geometry.setAttribute('position',new THREE.BufferAttribute(m.position,3))
+   geometry.setIndex(new THREE.BufferAttribute(m.index,1))
+   const mesh=new THREE.Mesh(geometry,new THREE.MeshBasicMaterial())
+   const ray=new THREE.Raycaster()
+   let maxGap=0
+   for(const x of [-1,-.5,0,.5,1])for(const z of [-1,-.5,0,.5,1]){
+    const contact=frame.ground(x,z)
+    ray.set(frame.world(new THREE.Vector3(x,contact+2,z)),frame.n.clone().negate())
+    const hit=ray.intersectObject(mesh,false)[0]
+    assert(hit,'missing rendered bark at a contact sample')
+    maxGap=Math.max(maxGap,Math.abs(hit.distance-2))
+   }
+   console.log('Worst contact-to-mesh gap in millimetres:',(maxGap*25).toFixed(2))
+   assert(maxGap<.2,'rendered bark diverges from contact by more than 5 mm')
+  }
   console.log(center,i,m.index.length/3,'longest edge',max,'walls checked',walls)
  }
 }
+
+// These neighboring points on the starting root used to select different
+// sections of the same limb and produce a 1.34-unit step in the contact height.
+const rootField = B.field(...B.base.p.toArray(), 27)
+const rootHeight = (x, y, z) => B.grain(x, y, z, rootField.nearby)
+assert(Math.abs(rootHeight(-1.71744, 39.65005, 192.83388) -
+                rootHeight(-1.68906, 39.68250, 192.80313)) < .2)

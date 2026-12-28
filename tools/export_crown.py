@@ -8,7 +8,12 @@ graph=bpy.context.evaluated_depsgraph_get()
 points=array.array('h')
 colors=array.array('B')
 indices=array.array('I')
+import runpy
+root=Path(__file__).resolve().parents[1]
+runpy.run_path(str(root/'tools/oak_foliage.py'))['export_foliage'](scene,root/'assets')
+graph=bpy.context.evaluated_depsgraph_get()
 for obj in scene.objects:
+    if obj.type=='MESH' and obj.get('oak_anchor'): continue
     if obj.get('oak_source'): continue
     if not obj.get('oak_union') and scene.get('spreading_oak') and not (obj.get('oak') or obj.get('oak_anchor')): continue
     ob=obj.evaluated_get(graph)
@@ -22,13 +27,6 @@ for obj in scene.objects:
         for v in mesh.vertices: vertex(v,mesh.materials[0].diffuse_color)
         mesh.calc_loop_triangles()
         for t in mesh.loop_triangles: indices.extend(base+i for i in t.vertices)
-    else:
-        # Keep each spray's silhouette and original placement at overview scale.
-        for i in range(len(mesh.vertices)//27):
-            color=mesh.materials[mesh.polygons[i*16].material_index].diffuse_color
-            for k in (1,12,13,14,25): vertex(mesh.vertices[i*27+k],color)
-            indices.extend(base+j for j in (0,1,2,0,2,3,1,4,2,2,4,3))
-            base+=5
     ob.to_mesh_clear()
 with open(Path(__file__).resolve().parents[1]/'assets/oak-crown.js','w') as out:
     out.write('const oakMesh = [\n')

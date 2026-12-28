@@ -5,7 +5,7 @@ function oakRelief(oak,center,step,level){
  const [cx,cy,cz]=center.map(v=>Math.round(v/h)*h)
  const field=oak.field(cx,cy,cz,1.9*half*h)
  const point=[],color=[],finish=[],faces=[]
- const material=new Float32Array(5)
+ const material=new Float32Array(6)
  const row=n+1,plane=row*row
  const values=new Float32Array(plane*2)
  const ids=new Int32Array(plane*2)
@@ -69,7 +69,7 @@ function oakRelief(oak,center,step,level){
      const linear=srgb<=.04045?srgb/12.92:((srgb+.055)/1.055)**2.4
      color.push(((1-lichen)*linear*1.45+lichen*moss[channel])*light)
     }
-    finish.push(material[3],material[4])
+    finish.push(material[3],material[4],material[5])
     ids[b]=id
     for(let axis=0;axis<3;axis++){
      if((d[0]<0)===(d[1<<axis]<0))continue
@@ -86,7 +86,7 @@ function oakRelief(oak,center,step,level){
  return {position:new Float32Array(point),color:new Float32Array(color),finish:new Float32Array(finish),index:new Uint32Array(faces)}
 }
 if(typeof importScripts==='function'){
- importScripts('vendor/three.min.js','assets/oak-paths.js?v=15','assets/oak-height.js?v=4','oak-surface.js?v=24')
+ importScripts('vendor/three.min.js','assets/oak-paths.js?v=21','assets/oak-height.js?v=4','oak-surface.js?v=26')
  onmessage=({data:{center,step,level}})=>{
   const mesh=oakRelief(OakSurface,center,step,level)
   // Keep normal generation for the wider patches off the render thread.
