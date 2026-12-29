@@ -16,7 +16,7 @@ controls=[
     ('bend_variation','Bend variation',.56,0.,.9),
     ('angle','Lower angle from vertical (°)',81.,68.,87.),
     ('first','First branch (m)',5.,3.,8.),
-    ('fork_spacing','Fork spacing (m)',3.,2.,8.)]
+    ('fork_spacing','Fork spacing (m)',4.5,2.,8.)]
 
 controls.extend([
     ('spread','Leader spread (m)',12.,5.,18.),

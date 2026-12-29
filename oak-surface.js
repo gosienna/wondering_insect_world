@@ -130,7 +130,7 @@ const OakSurface = (() => {
   }
   function field(x,y,z,range=10){
     const nearby=segments.filter(s=>distance(s,x,y,z)<range+9)
-    const sample=(x,y,z)=>{
+    const wood=(x,y,z)=>{
       let d=1e5
       for(const s of nearby){
         const b=distance(s,x,y,z), k=5
@@ -139,9 +139,21 @@ const OakSurface = (() => {
       }
       return d
     }
+    const near=hollow&&Math.hypot(x-hollow.p.x,y-hollow.p.y,z-hollow.p.z)<hollow.radius+range*1.8
+    const sample=near?(x,y,z)=>hollow.carve(x,y,z,wood(x,y,z)):wood
     sample.nearby=nearby
+    // Inside the trunk the distance ignores the chamber, and it changes faster
+    // across the blended rim. Scans must take shorter steps near the hollow.
+    sample.clear=(x,y,z,d)=>{
+      d=Math.abs(d)
+      if(!near)return d*.78
+      const away=Math.hypot(x-hollow.p.x,y-hollow.p.y,z-hollow.p.z)-hollow.radius
+      return Math.min(d*.78,Math.max(away,Math.min(4,d)*.5))
+    }
     return sample
   }
+  // The baked hollow, bent onto the trunk once the frames below exist.
+  let hollow=null
   // Sample on the smooth wood, before displacement. Otherwise steep walls
   // feed back into the noise coordinates and shift a crack under a planted foot.
   const atlas=typeof module==='undefined'?{oakHeight,oakBarkColor,oakBarkDetail}:require('./assets/oak-height.js')
@@ -197,6 +209,10 @@ const OakSurface = (() => {
            +b*((1-a)*data[(below+col)*channels+channel]+a*data[(below+next)*channels+channel]))/255
   }
   function grain(x,y,z,nearby,material){
+    const height=barkGrain(x,y,z,nearby,material)
+    return hollow?hollow.relief(x,y,z,height):height
+  }
+  function barkGrain(x,y,z,nearby,material){
     // Adjacent tapered segments can tie well away from their common endpoint.
     // Include both projections there so a small step cannot switch UVs abruptly.
     const blendWidth=3.5
@@ -400,6 +416,75 @@ const OakSurface = (() => {
       return next
     }
   }
+  // Cut the Meshy hollow into the trunk. The coarse distance volume shapes the
+  // wood the beetle walks on, and the fine one supplies the relief above it.
+  function createHollow(shape){
+    const V=THREE.Vector3,up=new V(0,1,0),trunk=paths[0],height=198
+    const i=trunk.findIndex(p=>p[1]>=height),a=trunk[i-1],b=trunk[i]
+    const [cx,,cz,r]=a.map((v,k)=>v+(height-a[1])/(b[1]-a[1])*(b[k]-v))
+    const radial=rootCrest.p.clone().setY(0).normalize()
+    const frame=new Frame(new V(cx,height,cz).addScaledVector(radial,r),up)
+    const {p,r:right,n,b:down}=frame,wood=field(...p.toArray(),90)
+    const [rx,rz]=shape.reach,low=shape.low,step=shape.step
+    const read=(text,Type)=>new Type(Uint8Array.from(atob(text),c=>c.charCodeAt(0)).buffer)
+    // Height of the bare trunk above the flat frame, on a two-unit lattice.
+    const span=57,bend=new Float32Array(span*span)
+    for(let j=0;j<span;j++)for(let i=0;i<span;i++){
+      const x=2*i-56,z=2*j-56
+      let h=0
+      for(let k=0;k<6;k++)h-=wood(p.x+x*right.x+h*n.x+z*down.x,p.y+x*right.y+h*n.y+z*down.y,p.z+x*right.z+h*n.z+z*down.z)
+      bend[j*span+i]=h
+    }
+    function trunkHeight(x,z){
+      const u=Math.min(span-1.001,Math.max(0,x/2+28)),v=Math.min(span-1.001,Math.max(0,z/2+28))
+      const i=Math.floor(u),j=Math.floor(v),s=u-i,t=v-j,k=j*span+i
+      return (1-t)*((1-s)*bend[k]+s*bend[k+1])+t*((1-s)*bend[k+span]+s*bend[k+span+1])
+    }
+    function volume(data,[nx,ny,nz],cell,unit){
+      return (x,y,z)=>{
+        x=Math.min(nx-1.001,Math.max(0,(x-low[0])/cell))
+        y=Math.min(ny-1.001,Math.max(0,(y-low[1])/cell))
+        z=Math.min(nz-1.001,Math.max(0,(z-low[2])/cell))
+        const i=Math.floor(x),j=Math.floor(y),k=Math.floor(z),s=x-i,t=y-j,u=z-k
+        const q=(i*ny+j)*nz+k,w=nz,e=ny*nz
+        return ((1-s)*((1-t)*((1-u)*data[q]+u*data[q+1])+t*((1-u)*data[q+w]+u*data[q+w+1]))
+          +s*((1-t)*((1-u)*data[q+e]+u*data[q+e+1])+t*((1-u)*data[q+e+w]+u*data[q+e+w+1])))/unit
+      }
+    }
+    const smoothWood=volume(read(shape.smooth,Int16Array),shape.coarse,2*step,4000)
+    const fineWood=volume(read(shape.fine,Int8Array),shape.count,step,50)
+    const q=[0,0,0]
+    // Leaves patch coordinates in q and returns how fully the hollow replaces the oak.
+    function locate(x,y,z){
+      x-=p.x;y-=p.y;z-=p.z
+      q[0]=x*right.x+y*right.y+z*right.z
+      q[2]=x*down.x+y*down.y+z*down.z
+      const reach=Math.hypot(q[0]/rx,q[2]/rz)
+      if(reach>=1)return 0
+      q[1]=x*n.x+y*n.y+z*n.z-trunkHeight(q[0],q[2])
+      const deep=Math.min(q[1]-low[1],15-q[1])/2
+      return deep<=0?0:smooth(clamp((1-reach)/.24))*smooth(clamp(deep))
+    }
+    return {frame,p,radius:56,reach:shape.reach,trunkHeight,
+      carve(x,y,z,d){
+        const w=locate(x,y,z)
+        return w?d+w*(smoothWood(q[0],q[1],q[2])-d):d
+      },
+      relief(x,y,z,bark){
+        const w=locate(x,y,z)
+        if(!w)return bark
+        const [a,b,c]=q,e=.3
+        let gx=smoothWood(a+e,b,c)-smoothWood(a-e,b,c)
+        let gy=smoothWood(a,b+e,c)-smoothWood(a,b-e,c)
+        let gz=smoothWood(a,b,c+e)-smoothWood(a,b,c-e)
+        const size=Math.hypot(gx,gy,gz)||1
+        gx/=size;gy/=size;gz/=size
+        // March along the wood normal to the detailed surface.
+        let h=0
+        for(let i=0;i<5;i++)h=Math.min(2.4,Math.max(-2.4,h-.8*fineWood(a+h*gx,b+h*gy,c+h*gz)))
+        return bark+w*(h-bark)
+      }}
+  }
   // The first exposed root carries the start. It keeps its place when the
   // generator changes the trunk width.
   const startRoot=paths.find(path=>path.at(-1)[1]<0)
@@ -419,11 +504,14 @@ const OakSurface = (() => {
     // Face the trunk, a touch aside, along the open line through the bark plates. Holding
     // W from here reaches the trunk. test-oak.cjs checks this after changes.
     const frame=rootFrame(point)
-    return new Frame(frame.p,frame.b.clone().negate().applyAxisAngle(frame.n,-Math.PI/180))
+    return new Frame(frame.p,frame.b.clone().negate().applyAxisAngle(frame.n,Math.PI/60))
   }
   const base=typeof THREE==="undefined"?null:spawn()
   // Higher on the same root, where the scenery around the first climb sits.
   const rootCrest=base&&rootFrame(startRoot[startRoot.length===5?1:4])
+  if(base)hollow=createHollow(typeof module==='undefined'?hollowShape:require('./assets/hollow-shape.js'))
+  // The frame sits on the original wood. Its ground now follows the carved shape.
+  if(hollow)hollow.frame.field=field(...hollow.p.toArray(),60)
   // Derive test locations from the exported curves, including the rounded tip.
   function checkpoints(){
     const V=THREE.Vector3,trunk=paths[0]
@@ -442,6 +530,6 @@ const OakSurface = (() => {
     stops.push({name:'Treetop',frame:new Frame(new V(x,y+r,z),new V(0,0,-1))})
     return stops
   }
-  return {ground:base?.ground,base,rootCrest,soil,checkpoints,Frame,field,grain,limbPoint,moss,normal,paths,crown,heights,barkColor,barkDetail,barkOcclusion,createGrain,noise}
+  return {ground:base?.ground,base,hollow,rootCrest,soil,checkpoints,Frame,field,grain,limbPoint,moss,normal,paths,crown,heights,barkColor,barkDetail,barkOcclusion,createGrain,noise}
 })()
 if(typeof module!=='undefined')module.exports=OakSurface

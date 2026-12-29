@@ -73,8 +73,10 @@ for i,(name,path) in enumerate(paths):
         # One branchlet at each evenly spaced point along the outer wood.
         for k in shape['leafy_points'](name,path):
             ends.append((name+':'+str(k),pts[k][0],(pts[k][0]-pts[k-1][0]).normalized(),1))
-x,y,z,_=paths[0][1][8]
-ends.append(('Heartwood:8',Vector((x,-z,y)),Vector((0,0,1)),3))
+# The tallest stem rises past the last boughs, so it carries its own leaves.
+for k,count in ((6,3),(7,4),(8,5)):
+    x,y,z,_=paths[0][1][k]
+    ends.append(('Heartwood:%d'%k,Vector((x,-z,y)),Vector((0,0,1)),count))
 # Branchlets bend under their own weight and turn upward at the tips.
 def wiggle(s):
     return Vector([rng.uniform(-s,s) for _ in range(3)])

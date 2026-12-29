@@ -2,10 +2,10 @@
 import math, random
 
 ROOTS = 12
-BOUGHS = 72
+BOUGHS = 48
 SUBDIVISIONS = 4
 # Metres of outer wood per leafy branchlet, in the shaded base and sunlit top.
-LEAF_SPACING = 3.3, .75
+LEAF_SPACING = 5.5, 1.6
 
 def curved_limb(points, strength, variation, seed):
     """Bend in two planes and keep the end points and taper intact."""
@@ -134,8 +134,8 @@ def profile(values,t):
     i=min(last-1,int(k))
     return values[i]+(k-i)*(values[i+1]-values[i])
 
-def skeleton(diameter=6., roots=8., reach=18., angle=81., first=5., branches=BOUGHS, fork_spacing=3.,
-             leaders=1, inward=4, spread=12., low=35., lower=30., lower_middle=25., middle=20.,
+def skeleton(diameter=6., roots=8., reach=18., angle=81., first=5., branches=BOUGHS, fork_spacing=4.5,
+             leaders=1, inward=5, spread=12., low=35., lower=30., lower_middle=25., middle=20.,
              upper_middle=15., upper=5., top=2.,
              root_height=3.8, root_size=1., variation=.32, seed=72,
              curvature=1., bend_variation=.56, branch_seed=193):

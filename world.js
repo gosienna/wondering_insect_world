@@ -121,7 +121,7 @@ view.onclick=()=>setView(!wide)
 const toggleTest=document.getElementById('toggleTest')
 const stops=document.getElementById('stops')
 const checkpoints=OakSurface.checkpoints()
-checkpoints.push({name:'Sap flow',frame:life.sap},{name:'Hollow knot',frame:life.hollow})
+checkpoints.push({name:'Sap flow',frame:life.sap},{name:'Hollow',frame:life.hollow})
 function testMode(enabled){
  stops.hidden=!enabled
  toggleTest.setAttribute('aria-expanded',String(enabled))

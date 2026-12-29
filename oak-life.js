@@ -35,32 +35,22 @@ function createOakLife(T,scene){
   }
   return trunkFrame(height)
  }
- const sap=openTrunkFrame(98),hollow=trunkFrame(158)
- const hollowApproach=new OakSurface.Frame(barkPoint(hollow,0,9),up)
+ const sap=openTrunkFrame(98),hollow=OakSurface.hollow.frame
+ // Start on plain bark just below the hollow, facing it.
+ const hollowApproach=new OakSurface.Frame(barkPoint(hollow,0,44),up)
  for(let j=0;j<35;j++){
   const z=(j-17)*.32,x=.35*Math.sin(z*.72)+.07*z
   stamp(ball,0xa65b20,barkPoint(sap,x,z,.06),[.23+.10*Math.cos(z),.11,.48],sap.q,.19)
  }
- // A projecting hollow knot with an open lip, dark inner walls and a recessed back.
- const knotPos=[],knotColors=[],indices=[]
- const rings=[[2.8,-2,0x47392c],[2.4,2.7,0x71553a],[1.85,3.2,0x967653],[1.62,2.7,0x463326],[1.35,.35,0x211a16],[.03,.24,0x130f0b]]
- rings.forEach(([r,h,color],j)=>{
-  for(let k=0;k<24;k++){
-   const a=k*Math.PI/12,rr=r*(1+.075*Math.sin(3*a)+.04*Math.cos(7*a))
-   knotPos.push(rr*Math.cos(a),h+.15*Math.sin(3*a),rr*1.25*Math.sin(a))
-   new T.Color(color).toArray(knotColors,(j*24+k)*3)
-   if(j){const b=j*24+k,c=j*24+(k+1)%24;indices.push(b-24,c-24,b,b,c-24,c)}
-  }
- })
- const knot=new T.BufferGeometry()
- knot.setAttribute('position',new T.Float32BufferAttribute(knotPos,3))
- knot.setAttribute('color',new T.Float32BufferAttribute(knotColors,3));knot.setIndex(indices);knot.computeVertexNormals()
- const chamber=new T.Mesh(knot,new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:true}))
- chamber.position.copy(barkPoint(hollow,0,0));chamber.quaternion.copy(hollow.q)
- chamber.castShadow=chamber.receiveShadow=true;scene.add(chamber)
  for(const f of [OakSurface.rootCrest,sap,hollow]){
   for(let j=0;j<28;j++){
-   const x=(random()-.5)*23,z=(random()-.5)*26
+   let x=(random()-.5)*23,z=(random()-.5)*26
+   if(f===hollow){
+    // Ring the hollow instead of growing across its mouth.
+    const a=random()*Math.PI*2,r=1+random()*.3
+    const [w,h]=OakSurface.hollow.reach
+    x=r*w*Math.cos(a);z=r*h*Math.sin(a)
+   }
    for(let k=0;k<5;k++)stamp(ball,k%2?0x98a080:0x777f63,
     barkPoint(f,x+random()*.7,z+random()*.9,.035),[.15+random()*.35,.045,.22+random()*.24],f.q)
   }

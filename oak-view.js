@@ -118,9 +118,11 @@ function createOakView(T,scene,drawSunShadow){
     normal=normalize(normal-wood*sign(det)*slope/max(abs(det),.00000001));
    `)
    if(!crown)BarkDetail.install(shader,crust)
+   OakHollow.openBark(shader)
   }
   return material
  }
+ OakHollow.create(T,scene,crust)
  const tree=new T.Mesh(geometry,barkMaterial(true))
  const crown=terminalCrown(T,tree.material)
  tree.castShadow=tree.receiveShadow=crown.castShadow=crown.receiveShadow=true
@@ -133,7 +135,7 @@ function createOakView(T,scene,drawSunShadow){
  const ctx=canvas.getContext('2d'),gradient=ctx.createRadialGradient(128,128,0,128,128,128)
  gradient.addColorStop(0,'#151b0efa');gradient.addColorStop(.27,'#1a251597');gradient.addColorStop(1,'#1a251500')
  ctx.fillStyle=gradient;ctx.fillRect(0,0,256,256)
- const shade=new T.Mesh(new T.PlaneGeometry(1600,1200),new T.MeshBasicMaterial({map:new T.CanvasTexture(canvas),transparent:true,depthWrite:false}))
+ const shade=new T.Mesh(new T.PlaneGeometry(1600,1200),new T.MeshBasicMaterial({map:new T.CanvasTexture(canvas),transparent:true,depthWrite:false,opacity:.4}))
  shade.rotation.x=-Math.PI/2;shade.position.set(-125,-3,0)
  createMeadow(T,scene,floor,shade.material.map)
  const material=barkMaterial(false)
@@ -209,7 +211,7 @@ function createBarkStream(T,layers,install){
   pending=job
   const coords=center.toArray()
   if(useWorker){
-   if(!worker)worker=new Worker('oak-relief.js?v=39')
+   if(!worker)worker=new Worker('oak-relief.js?v=44')
    worker.onmessage=e=>finish(job,e.data.mesh)
    worker.onerror=()=>{
     if(pending!==job)return

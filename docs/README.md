@@ -32,9 +32,24 @@ Use **Branch curvature** to control sideways sweep and vertical dip. **Bend vari
 
 The base diameter is 6 m. Use **Root rise**, **Root thickness** and **Root reach** to adjust the overall flare. **Root variation** sets the differences between roots. Change **Root seed** for another arrangement. The growth curves remain editable at frame 160. Frame 161 onward displays a fused trunk and root mesh. Export rebuilds that mesh from the curves, so make manual edits on the source curves.
 
-Set **Main branches** (8–72) and **Fork spacing** (2–8 m) and click **Regenerate shape**. Any change to the number of limbs creates a separate scene and preserves the previous layout. The current canopy uses 72 branches that fork about every 3 m. Larger angles from vertical make the lower branches flatter. Regenerating the same layout replaces manual edits to the main curves. Save the Blender file separately to keep changes.
+Set **Main branches** (8–72) and **Fork spacing** (2–8 m) and click **Regenerate shape**. Any change to the number of limbs creates a separate scene and preserves the previous layout. The current canopy uses 48 branches that fork about every 4.5 m. Larger angles from vertical make the lower branches flatter. Regenerating the same layout replaces manual edits to the main curves. Save the Blender file separately to keep changes.
 
 Choose **Export to game** to update the local GLB, climbing paths and visible crown together, then reload the game. The browser uses the two JavaScript assets. Keep the first exposed root intact for spawning.
+
+### The hollow
+
+The hollow at 5 m comes from the Meshy Hollow Oak Haven model. Beetles can climb over its lip and walk around inside. Press **T** then **7** to start just below it.
+
+`tools/bake_hollow.py` crops the hole and nearby bark, removes the model's own trunk curvature, drops the leaf sprig and reduces the mesh. Rebuild both generated files with Blender:
+
+```sh
+/Applications/Blender.app/Contents/MacOS/Blender -b -P tools/bake_hollow.py -- "$HOME/Downloads/Meshy_AI_Hollow_Oak_Haven_20261228_texture.glb"
+```
+
+- `assets/hollow-shape.js` holds distances to the wood. `createHollow` in `oak-surface.js` uses them to carve the climbing surface and sets the hollow's height on the trunk.
+- `assets/hollow-model.js` holds the visible mesh and textures. `hollow.js` bends the mesh onto the trunk, fades its rim into the oak's bark and tints it to match.
+
+Change `SCALE` in the baker to resize the hollow, along with `REACH`, `LOW` and `COUNT`, which bound the patch in game units. After a change, increase the `?v=` numbers in `index.html` and `oak-relief.js`, then run `node test-hollow.cjs`.
 
 ### Bark relief
 

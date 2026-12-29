@@ -99,11 +99,7 @@ const BarkDetail=(()=>{
   texture.needsUpdate=true
   return texture
  }
- // Extends the climbing-mesh shader from oak-view.js, which supplies the wood and limb varyings.
- function install(shader,texture){
-  shader.uniforms.crustTex={value:texture}
-  shader.uniforms.crustAmount={value:amount}
-  shader.fragmentShader=`
+ const sampler=`
    uniform sampler2D crustTex;
    uniform vec4 crustAmount;
    // Returns the height gradient along p's axes. crust: height and lichen.
@@ -113,7 +109,12 @@ const BarkDetail=(()=>{
     vec2 s=(a.rg-.5)*4.*w.x,t=(b.rg-.5)*4.*w.y,q=(c.rg-.5)*4.*w.z;
     return vec3(t.x+q.x,s.y+q.y,s.x+t.y);
    }
-  `+shader.fragmentShader.replace('#include <alphamap_fragment>',`
+  `
+ // Extends the climbing-mesh shader from oak-view.js, which supplies the wood and limb varyings.
+ function install(shader,texture){
+  shader.uniforms.crustTex={value:texture}
+  shader.uniforms.crustAmount={value:amount}
+  shader.fragmentShader=sampler+shader.fragmentShader.replace('#include <alphamap_fragment>',`
    vec3 crustWeights=pow(abs(woodN),vec3(10.));
    crustWeights/=max(.001,dot(crustWeights,vec3(1.)));
    vec2 crust,crustWide;
@@ -149,6 +150,6 @@ const BarkDetail=(()=>{
    #include <emissivemap_fragment>
   `)
  }
- return {amount,pixels,size,createTexture,install}
+ return {amount,tile,sampler,pixels,size,createTexture,install}
 })()
 if(typeof module!=='undefined')module.exports=BarkDetail
