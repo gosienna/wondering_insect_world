@@ -37,6 +37,14 @@ footer span{max-width:93%}
 #tree-map small{font-size:9px;letter-spacing:.08em}
 #map-marker{position:absolute;transform:translate(-50%,-50%);width:9px;height:9px;background:#ffab29;border:2px solid white;border-radius:50%;box-shadow:0 0 0 2px #412508,0 0 0 6px #ffae324a,0 0 13px #ffad39}
 @media(max-height:600px){#tree-map{bottom:90px;width:132px}#test:has(#toggleTest[aria-expanded=true])~#tree-map{right:auto;left:4%}}
+#grip,#stamina{position:absolute;z-index:2;left:50%;bottom:21%;transform:translateX(-50%);width:190px;text-align:center;pointer-events:none;text-shadow:0 1px 4px #102317}
+#stamina{bottom:15.5%}
+#grip[hidden],#stamina[hidden],.wide #stamina,.wide #grip,.wide #notice{display:none}
+#grip i,#stamina i{display:block;height:6px;margin-top:5px;border-radius:4px;background:#102317c0;border:1px solid #ffffff50;overflow:hidden}
+#grip b,#stamina b{display:block;height:100%;width:100%;background:#a9cf6d}#stamina b{background:#7cc4dc}#grip.low b,#stamina.low b{background:#ff9c42}
+#notice{position:absolute;z-index:2;left:50%;top:22%;transform:translateX(-50%);font:italic 22px Georgia;text-align:center;opacity:0;transition:opacity .35s;pointer-events:none;text-shadow:0 2px 8px #102317}
+#notice.on{opacity:1}
+#fade{position:absolute;inset:0;background:#0c1a10;opacity:0;transition:opacity .7s;pointer-events:none}#fade.on{opacity:1}
 #stops b{color:#f4e8ad;font-weight:500}
 #forest-sound{position:absolute;right:4%;bottom:8.5rem;z-index:2} body:not(.wide) #forest-sound{right:4%;bottom:auto;top:5.7rem} body:has(#stops:not([hidden])) #forest-sound{visibility:hidden}
 </style>
@@ -51,6 +59,10 @@ footer span{max-width:93%}
  <span><canvas id="map-art" width="576" height="522"></canvas><i id="map-marker"></i></span>
  <strong><small id="map-view">SIDE VIEW</small><output id="map-height" aria-live="off"></output></strong>
 </button>
+<div id="grip" hidden><small id="bark-kind"></small><i><b></b></i></div>
+<div id="stamina" hidden><small>Stamina</small><i><b></b></i></div>
+<div id="notice" role="status"></div>
+<div id="fade"></div>
 <button id="view">Start climbing　↑</button>
-<footer><span id="widehelp">Drag to orbit　 ·　 Scroll to zoom　 ·　 W to climb</span><div id="status"></div><span id="play">W　Forward　 ·　 E　Sprint　 ·　 S　Back　 ·　 A D　Sideways　 ·　 ↑ ↓　Head lift / lower　 ·　 ← →　Head turn　 ·　 <b id="jaw-keys" hidden>Q C　Jaws open / close　 ·　 </b>Drag　Orbit / look out　 ·　 Scroll　Zoom　 ·　 F　Feet　 ·　 Space　Slow　 ·　 R　Reset</span></footer>
-<script src="vendor/three.min.js"></script><script src="assets/oak-paths.js?v=22"></script><script src="assets/oak-crown.js?v=24"></script><script src="assets/oak-height.js?v=4"></script><script src="assets/hollow-shape.js?v=2"></script><script src="oak-surface.js?v=36"></script><script src="oak-relief.js?v=45"></script><script src="assets/meadow-oaks.js?v=2"></script><script src="assets/oak-foliage.js?v=8"></script><script src="assets/oak-cards.js?v=3"></script><script src="bark-detail.js?v=3"></script><script src="assets/hollow-model.js?v=2"></script><script src="hollow.js?v=2"></script><script src="oak-view.js?v=58"></script><script src="neck.js?v=2"></script><script src="gait.js?v=27"></script><script src="climb-camera.js?v=2"></script><script src="assets/stag-model.js?v=2"></script><script src="stag.js?v=7"></script><script src="assets/unicorn-model.js"></script><script src="unicorn.js?v=3"></script><script src="minimap.js"></script><script src="sky.js?v=1"></script><script src="oak-life.js?v=7"></script><script src="world.js?v=36"></script>
+<footer><span id="widehelp">Drag to orbit　 ·　 Scroll to zoom　 ·　 W to climb</span><div id="status"></div><span id="play">W　Forward　 ·　 E　Sprint　 ·　 S　Back　 ·　 Shift　Brace　 ·　 Space　Drop　 ·　 A D　Sideways　 ·　 ↑ ↓　Head lift / lower　 ·　 ← →　Head turn　 ·　 <b id="jaw-keys" hidden>Q C　Jaws open / close　 ·　 </b>Drag　Orbit / look out　 ·　 Scroll　Zoom　 ·　 F　Feet　 ·　 V　Slow　 ·　 R　Reset</span></footer>
+<script src="vendor/three.min.js"></script><script src="assets/oak-paths.js?v=22"></script><script src="assets/oak-crown.js?v=24"></script><script src="assets/oak-height.js?v=4"></script><script src="assets/hollow-shape.js?v=2"></script><script src="oak-surface.js?v=42"></script><script src="oak-relief.js?v=51"></script><script src="assets/meadow-oaks.js?v=2"></script><script src="assets/oak-foliage.js?v=8"></script><script src="assets/oak-cards.js?v=3"></script><script src="bark-detail.js?v=3"></script><script src="assets/hollow-model.js?v=2"></script><script src="hollow.js?v=2"></script><script src="oak-view.js?v=64"></script><script src="neck.js?v=2"></script><script src="gait.js?v=28"></script><script src="climb-camera.js?v=3"></script><script src="survival.js?v=3"></script><script src="climb-grip.js?v=5"></script><script src="assets/stag-model.js?v=2"></script><script src="stag.js?v=7"></script><script src="assets/unicorn-model.js"></script><script src="unicorn.js?v=3"></script><script src="minimap.js"></script><script src="sky.js?v=3"></script><script src="oak-life.js?v=11"></script><script src="world.js?v=38"></script>

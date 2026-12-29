@@ -208,11 +208,13 @@ const OakSurface = (() => {
     return ((1-b)*((1-a)*data[(row+col)*channels+channel]+a*data[(row+next)*channels+channel])
            +b*((1-a)*data[(below+col)*channels+channel]+a*data[(below+next)*channels+channel]))/255
   }
-  function grain(x,y,z,nearby,material){
-    const height=barkGrain(x,y,z,nearby,material)
+  // Spread widens and deepens the main grooves for coarse meshes, which would otherwise
+  // bridge them and show through the finer bark above.
+  function grain(x,y,z,nearby,material,spread=0){
+    const height=barkGrain(x,y,z,nearby,material,spread)
     return hollow?hollow.relief(x,y,z,height):height
   }
-  function barkGrain(x,y,z,nearby,material){
+  function barkGrain(x,y,z,nearby,material,spread){
     // Adjacent tapered segments can tie well away from their common endpoint.
     // Include both projections there so a small step cannot switch UVs abruptly.
     const blendWidth=3.5
@@ -227,7 +229,7 @@ const OakSurface = (() => {
       if(d>=nearest+blendWidth)continue
       const weight=1-smooth(clamp((d-nearest)/blendWidth))
       total+=weight
-      height+=sampleLimb(s,t,x,y,z,weight,material)
+      height+=sampleLimb(s,t,x,y,z,weight,material,spread)
     }
     height/=total
     if(material)for(let k=0;k<material.length;k++)material[k]/=total
@@ -236,10 +238,14 @@ const OakSurface = (() => {
     const fine=noise(x*4+z*3,y*4)
     return .065+height+.15*wide+.025*fine
   }
-  // Plate shape in game units of 25 mm: gutter wall width in phase, crack width
-  // as a share of plate length, crack depth, height step and end lift.
-  const PLATE={wall:.28,crack:.05,depth:.46,step:.26,tilt:.2,splits:.85,level:.75}
-  function sampleLimb(s,t,x,y,z,weight,material){
+  // The main grooves are walls to climb around: depth in game units of 25 mm,
+  // floor and side widths in phase, and half the length of each opening. The
+  // sides are steeper than a beetle can cross, so it has to find an opening.
+  const GROOVE={depth:1.8,floor:.14,wall:.18,gap:.56}
+  // Plate shape in the same units: crack width as a share of plate length,
+  // crack depth, height step and end lift.
+  const PLATE={crack:.05,depth:.46,step:.26,tilt:.2,splits:.85,level:.75}
+  function sampleLimb(s,t,x,y,z,weight,material,spread){
     const dx=x-s.x-t*s.a,dy=y-s.y-t*s.b,dz=z-s.z-t*s.c
     const {sx,sy,sz,tx,ty,tz,wraps}=s.frame
     const around=Math.atan2(dx*tx+dy*ty+dz*tz,dx*sx+dy*sy+dz*sz)/(2*Math.PI)
@@ -265,14 +271,19 @@ const OakSurface = (() => {
     }
     // Two winding fissures share a bed, fork, then meet farther along the limb.
     const phase=2*Math.PI*u+.8*Math.sin(v*2)
-    const fork=.95*smooth(clamp(1.5*Math.sin(v*2.8+.5)))
+    const fork=.95*smooth(clamp(1.5*Math.sin(v*2+.5)))
     const wall=Math.min(Math.abs(Math.sin(phase-fork)),Math.abs(Math.sin(phase+fork)))
-    const shelf=smooth(clamp((wall-.08)/PLATE.wall))
-    const crossing=smooth(clamp((Math.cos(v*3.2+Math.cos(around*2*Math.PI))-.66)/.32))
+    const shelf=smooth(clamp((wall-GROOVE.floor-spread)/GROOVE.wall))
     // Name the ridge between two gutters. A fork opens an extra ridge in the
     // middle. Every change of ridge falls in a gutter, where shelf is zero.
     const bandCount=2*wraps,turn=phase/Math.PI
     let band=Math.round(turn),half=fork
+    // Every groove opens at its own height, once per fork. The opening falls
+    // beside the forked ridge, which would otherwise be walled in.
+    const groove=band-bandCount*Math.floor(band/bandCount)
+    const opening=Math.PI*(.25+.5*hash(groove,71))
+    const gap=GROOVE.gap-spread
+    const crossing=smooth(clamp((Math.cos(v*2+.5-opening)-Math.cos(gap+.2))/(Math.cos(gap)-Math.cos(gap+.2))))
     const middle=Math.abs(phase-band*Math.PI)<fork
     if(!middle){band=Math.floor(turn);half=Math.PI/2-fork}
     const seed=band-bandCount*Math.floor(band/bandCount)+(middle?bandCount:0)
@@ -295,7 +306,7 @@ const OakSurface = (() => {
     // Level the scanned tops while keeping their gutters.
     const scan=texture(heights,1,0)
     const level=scan+PLATE.level*(smooth(clamp((scan-.12)/.5))*.82-scan)
-    const relief=.83*level+.92*(shelf+(1-shelf)*crossing)+shelf*(1-crack)*lift-cut
+    const relief=.83*level+.92-(GROOVE.depth+3*spread)*(1-shelf)*(1-crossing)+shelf*(1-crack)*lift-cut
     // Little sky light reaches the bottom of a crack.
     if(material)material[5]+=weight*texture(barkOcclusion,1,0)*(1-.75*fade*shelf*Math.max(crack,split))
     // Shading wants the full profile, so shallow bark keeps its dark furrows.
@@ -336,6 +347,50 @@ const OakSurface = (() => {
     }
     for(let k=0;k<10;k++)out[k]/=total
     out[3]=smooth(clamp((other-nearest)/blendWidth))
+  }
+  // Water seeps out below some of the forks along the trunk and runs down the
+  // bark. Each seep is a wavy strip that starts where a bough leaves the trunk.
+  const seeps=[]
+  {
+    const trunk=paths[0].slice(1),dist=(a,b)=>Math.hypot(...[0,1,2].map(k=>a[k]-b[k]))
+    const parts=trunk.slice(1).map((b,i)=>[trunk[i],b])
+    const near=p=>parts.reduce((best,[a,b])=>{
+      const t=clamp([0,1,2].reduce((sum,k)=>sum+(p[k]-a[k])*(b[k]-a[k]),0)/dist(a,b)**2)
+      const q=a.map((v,k)=>v+t*(b[k]-v)),d=dist(p,q)
+      return d-q[3]<best.d-best.q[3]?{d,q}:best
+    },{d:Infinity,q:[0,0,0,0]})
+    const boughs=paths.slice(1).filter(path=>path.length===25&&near(path[0]).d<3)
+    for(let i=0;i<boughs.length;i+=2){
+      // Step out along the bough until it clears the trunk.
+      const path=boughs[i],exit=path.find(p=>{const {d,q}=near(p);return d>q[3]})
+      if(!exit)continue
+      const {q}=near(exit),x=exit[0]-q[0],z=exit[2]-q[2],away=Math.hypot(x,z)
+      const width=Math.min(8,.35*q[3])
+      seeps.push({x:q[0],z:q[2],top:exit[1]-exit[3]+4,ax:x/away,az:z/away,length:46,width,reach:q[3]+30})
+    }
+  }
+  function wet(x,y,z){
+    let most=0
+    for(const s of seeps){
+      const down=(s.top-y)/s.length
+      if(down<=0||down>=1)continue
+      const dx=x-s.x,dz=z-s.z,out=dx*s.ax+dz*s.az
+      if(out<0||out>s.reach)continue
+      const aside=Math.abs(dx*s.az-dz*s.ax+1.6*Math.sin(y*.13))/(s.width*(1-.35*down))
+      most=Math.max(most,(1-smooth(clamp((aside-.7)/.3)))*smooth(clamp(down*8))*smooth(clamp((1-down)*6)))
+    }
+    return most
+  }
+  function limbRadius(x,y,z,nearby){
+    let nearest=Infinity,radius=0
+    for(const s of nearby){
+      const d=distance(s,x,y,z)
+      if(d>=nearest)continue
+      nearest=d
+      const t=clamp(((x-s.x)*s.a+(y-s.y)*s.b+(z-s.z)*s.c)*s.inv)
+      radius=s.r+s.dr*t
+    }
+    return radius
   }
   // Height of the meadow. The oak's roots carry on below it.
   const soil=-4
@@ -522,9 +577,9 @@ const OakSurface = (() => {
       point=a.map((v,k)=>v+t*(b[k]-v))
     }
     // Face the trunk, a touch aside, along the open line through the bark plates. Holding
-    // W from here reaches the trunk. test-oak.cjs checks this after changes.
+    // W from here climbs well over a metre before the first groove wall. test-oak.cjs checks this after changes.
     const frame=rootFrame(point)
-    return new Frame(frame.p,frame.b.clone().negate().applyAxisAngle(frame.n,Math.PI/60))
+    return new Frame(frame.p,frame.b.clone().negate().applyAxisAngle(frame.n,5.5*Math.PI/180))
   }
   const base=typeof THREE==="undefined"?null:spawn()
   // Higher on the same root, where the scenery around the first climb sits.
@@ -550,6 +605,6 @@ const OakSurface = (() => {
     stops.push({name:'Treetop',frame:new Frame(new V(x,y+r,z),new V(0,0,-1))})
     return stops
   }
-  return {ground:base?.ground,base,hollow,rootCrest,soil,checkpoints,Frame,field,grain,limbPoint,moss,normal,paths,crown,heights,barkColor,barkDetail,barkOcclusion,createGrain,noise}
+  return {ground:base?.ground,base,hollow,rootCrest,soil,checkpoints,Frame,field,grain,limbPoint,moss,wet,seeps,limbRadius,normal,paths,crown,heights,barkColor,barkDetail,barkOcclusion,createGrain,noise}
 })()
 if(typeof module!=='undefined')module.exports=OakSurface

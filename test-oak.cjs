@@ -11,8 +11,9 @@ const {Walker}=require('./gait.js')
 for(const species of [process.argv[2]]){
  let frame=oak.base
  const w=new Walker(0,frame.ground,species)
- // Walk straight up the root until the beetle is on the trunk.
- const onTrunk=()=>frame.p.y>oak.base.p.y+18 && frame.n.z>.9
+ // Hold W. The groove walls stop a straight climb sooner or later, but the
+ // first metre stays open.
+ const onTrunk=()=>frame.p.y>oak.base.p.y+40
  for(let i=0;i<33000 && !onTrunk();i++){
    w.tick(1/120,1,0)
    for(const leg of w.legs){
@@ -26,7 +27,7 @@ for(const species of [process.argv[2]]){
    }
  }
  console.log(species,frame.p.toArray(),frame.n.toArray())
- assert(onTrunk(),species+' did not reach the trunk')
+ assert(onTrunk(),species+' was stopped too early')
 }
 const stops=oak.checkpoints()
 assert.equal(stops.length,5)

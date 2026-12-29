@@ -39,11 +39,13 @@ function createOakView(T,scene,drawSunShadow){
           height:repeatMap(relief,T.RGFormat)}
  })
  const crust=BarkDetail.createTexture(T)
+ const soak={value:0}
  function barkMaterial(crown){
   const material=new T.MeshStandardMaterial({vertexColors:true,roughness:.97,side:crown?T.DoubleSide:T.FrontSide})
   material.customProgramCacheKey=()=>crown?'oak-crown':'oak-relief'
   material.onBeforeCompile=shader=>{
    shader.uniforms.barkTex={value:grain}
+   shader.uniforms.soak=soak
    barkLayers.forEach((layer,i)=>{
     shader.uniforms['albedo'+i]={value:layer.color}
     shader.uniforms['ridge'+i]={value:layer.height}
@@ -52,6 +54,7 @@ function createOakView(T,scene,drawSunShadow){
    shader.vertexShader=vary+(crown?'':'attribute vec3 finish, limbSide;\nattribute vec4 limbPos, limbAxis;\n')+shader.vertexShader.replace('#include <begin_vertex>',
     '#include <begin_vertex>\n woodP = position; woodN = normal;'+(crown?'':' barkFinish = finish; limbP = limbPos; limbA = limbAxis; limbS = limbSide;'))
    shader.fragmentShader=vary+`
+    uniform float soak;
     uniform sampler2D barkTex, albedo0, albedo1, albedo2, ridge0, ridge1, ridge2;
     vec4 woodProjection(sampler2D tex,vec3 p,vec3 w){
      return texture2D(tex,p.zy)*w.x+texture2D(tex,p.xz)*w.y+texture2D(tex,p.xy)*w.z;
@@ -61,7 +64,12 @@ function createOakView(T,scene,drawSunShadow){
             texture2D(barkTex,p.xz).rgb*weights.y+
             texture2D(barkTex,p.xy).rgb*weights.z;
     }
-   `+shader.fragmentShader.replace('#include <aomap_fragment>',`
+   `+shader.fragmentShader.replace('#include <lights_physical_fragment>',`
+    // Rain darkens the wood and makes it shine.
+    diffuseColor.rgb*=1.-.42*soak*wood;
+    roughnessFactor*=1.-.5*soak*wood;
+    #include <lights_physical_fragment>
+   `).replace('#include <aomap_fragment>',`
     #include <aomap_fragment>
     reflectedLight.indirectDiffuse *= ${crown?'mix(1.,ridgeAndOcclusion.y,wood)':'barkFinish.z'};
    `).replace('#include <roughnessmap_fragment>',`
@@ -160,7 +168,7 @@ function createOakView(T,scene,drawSunShadow){
   layer.mesh.geometry=geometry
  }
  const stream=createBarkStream(T,layers,install)
- return {...stream,updateLeaves}
+ return {...stream,updateLeaves,soak}
 }
 
 // Keep a single build in flight. A jump can cancel it and immediately rebuild
@@ -211,7 +219,7 @@ function createBarkStream(T,layers,install){
   pending=job
   const coords=center.toArray()
   if(useWorker){
-   if(!worker)worker=new Worker('oak-relief.js?v=45')
+   if(!worker)worker=new Worker('oak-relief.js?v=51')
    worker.onmessage=e=>finish(job,e.data.mesh)
    worker.onerror=()=>{
     if(pending!==job)return
@@ -310,14 +318,19 @@ function installOakLeaves(T,scene,drawSunShadow){
  atlas.anisotropy=4
  const cards=new T.MeshLambertMaterial({map:atlas,alphaTest:.32,side:T.DoubleSide})
  const leaves=new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})
- const breeze={value:0}
+ const breeze={value:0},gale={value:0}
  for(const material of [cards,leaves])material.onBeforeCompile=shader=>{
   shader.uniforms.oakTime=breeze
-  shader.vertexShader='uniform float oakTime;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+  shader.uniforms.oakWind=gale
+  shader.vertexShader='uniform float oakTime, oakWind;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
    #include <begin_vertex>
    vec3 origin=instanceMatrix[3].xyz;
    float gust=sin(oakTime*1.15+dot(origin.xz,vec2(.011,.005)))+.35*sin(oakTime*2.1+origin.z*.013);
    transformed.x+=gust*length(position)*(.012+.042*smoothstep(180.,1880.,origin.y));
+   // Wind tosses the outer, higher sprays the most.
+   float exposed=.25+.75*max(smoothstep(250.,900.,length(origin.xz)),smoothstep(900.,1800.,origin.y));
+   float toss=sin(oakTime*4.3+dot(origin,vec3(.023,.017,.019)))+.5*sin(oakTime*7.7+origin.x*.05);
+   transformed.xy+=vec2(1.,.6)*toss*oakWind*exposed*length(position)*.075;
   `)
  }
  function makeBatch(geometry,material){
@@ -385,8 +398,8 @@ function installOakLeaves(T,scene,drawSunShadow){
   for(const mesh of batches)mesh.castShadow=true
  }
  const last=new T.Vector3(Infinity,Infinity,Infinity)
- return (camera,time)=>{
-  breeze.value=time
+ return (camera,time,wind=0)=>{
+  breeze.value=time;gale.value=wind
   if(camera.distanceToSquared(last)<1)return
   last.copy(camera)
   let changed=false

@@ -9,10 +9,10 @@ for(const frame of [B.base,new B.Frame(new THREE.Vector3(0,120,110),new THREE.Ve
  for(const [i,h] of [.08,.27,.9].entries()){
   // The builder samples the bark once per vertex, in vertex order.
   const wood=[],heights=[]
-  let nearby
-  const m=build({...B,grain(x,y,z,limbs,material){
-   const height=B.grain(x,y,z,limbs,material)
-   wood.push(x,y,z);heights.push(height);nearby=limbs
+  let nearby,spread
+  const m=build({...B,grain(x,y,z,limbs,material,wider){
+   const height=B.grain(x,y,z,limbs,material,wider)
+   wood.push(x,y,z);heights.push(height);nearby=limbs;spread=wider
    return height
   }},center,h,i)
   assert.equal(heights.length*3,m.position.length)
@@ -28,7 +28,7 @@ for(const frame of [B.base,new B.Frame(new THREE.Vector3(0,120,110),new THREE.Ve
    walls++
    b.fromArray(wood,3*to)
    // Close in on the steepest part. A wall flattens out as the gap shrinks; a tear does not.
-   const bark=t=>{p.lerpVectors(a,b,t);return B.grain(p.x,p.y,p.z,nearby)}
+   const bark=t=>{p.lerpVectors(a,b,t);return B.grain(p.x,p.y,p.z,nearby,null,spread)}
    let low=0,size=1
    for(let k=0;k<11;k++){
     size/=4

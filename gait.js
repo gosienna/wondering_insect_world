@@ -188,6 +188,9 @@ class Walker{
   this.sideSpeed = this.topSpeed * .6
   this.p=position.clone();this.yaw=yaw;this.speed=this.slide=this.spin=0
   this.bodyLift = 0
+  // Share of normal speed the bark allows, and how low the body is braced.
+  this.pace = 1
+  this.crouch = 0
   this.q=new THREE.Quaternion();this.pose(1)
   this.group=0;this.phase=0;this.walking=false
   // Requested and current head movement, each from -1 to 1.
@@ -217,7 +220,7 @@ class Walker{
   this.q.setFromRotationMatrix(new THREE.Matrix4().makeBasis(r,this.normal,back))
   // Bridge narrow cracks so the abdomen clears the neighboring ridges.
   const support = Math.max(h(0,0),h(.23,0),h(-.23,0),h(0,.48),h(0,-.48))
-  this.p.y += (support + this.height - this.p.y) * t
+  this.p.y += (support + this.height * (1 - .3*this.crouch) - this.p.y) * t
  }
  // Movement across the ground at a heading. Slide is positive to the beetle's right.
  velocity(heading=this.yaw){
@@ -328,7 +331,7 @@ class Walker{
   this.p.y -= this.bodyLift
   // A diagonal is no faster than its two directions allow.
   const push=Math.max(1,Math.hypot(drive,strafe))
-  drive/=push;strafe/=push
+  drive*=this.pace/push;strafe*=this.pace/push
   this.speed+=(drive*this.topSpeed-this.speed)*(1-Math.exp(-12*dt))
   this.slide+=(strafe*this.sideSpeed-this.slide)*(1-Math.exp(-12*dt))
   this.spin+=(turn*Walker.turnRate-this.spin)*(1-Math.exp(-14*dt))

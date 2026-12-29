@@ -1,5 +1,6 @@
 // A clear blue summer sky with a few cumulus clouds drifting on the wind.
-// Returns a function that moves the clouds to a given time in seconds.
+// Returns a function that moves the clouds to a given time in seconds and
+// greys the sky over, from 0 for clear to 1 for rain.
 function createSky(T,scene,sunDirection){
  // One tile holds four octaves of noise and repeats without a seam.
  const size=512,period=16,noise=new Float32Array(size*size)
@@ -25,10 +26,10 @@ function createSky(T,scene,sunDirection){
  billows.generateMipmaps=true
  billows.needsUpdate=true
 
- const drift={value:new T.Vector2()}
+ const drift={value:new T.Vector2()},gloom={value:0}
  const material=new T.ShaderMaterial({
   side:T.BackSide,depthWrite:false,
-  uniforms:{billows:{value:billows},drift,sun:{value:sunDirection}},
+  uniforms:{billows:{value:billows},drift,gloom,sun:{value:sunDirection}},
   // Always centred on the camera and exactly on the far plane.
   vertexShader:`varying vec3 ray;
    void main(){
@@ -36,7 +37,7 @@ function createSky(T,scene,sunDirection){
     gl_Position=(projectionMatrix*vec4(mat3(viewMatrix)*position,1.)).xyww;
    }`,
   fragmentShader:`varying vec3 ray;
-   uniform sampler2D billows;uniform vec2 drift;uniform vec3 sun;
+   uniform sampler2D billows;uniform vec2 drift;uniform vec3 sun;uniform float gloom;
    float density(vec2 p){return texture2D(billows,p/16.).r;}
    void main(){
     vec3 d=normalize(ray);
@@ -61,6 +62,9 @@ function createSky(T,scene,sunDirection){
     float glare=clamp(.38*exp((toSun-1.)*70.)+.8*exp((toSun-1.)*900.),0.,1.);
     sky=mix(sky,vec3(1.,.985,.90),glare);
     sky=mix(sky,vec3(1.,.995,.92),clamp((toSun-.99995)*50000.,0.,1.));
+    // Rain cloud hides the blue and the sun, a little lighter toward the horizon.
+    vec3 overcast=mix(vec3(.66,.69,.70),vec3(.51,.54,.56),clamp(d.y*1.4+(density(p*.6)-.5)*.6,0.,1.));
+    sky=mix(sky,overcast,gloom);
     gl_FragColor=vec4(pow(clamp(sky,0.,1.),vec3(2.2)),1.);
     // A little dither hides banding in the smooth blue.
     gl_FragColor.rgb+=(grain-.5)/255.;
@@ -72,5 +76,8 @@ function createSky(T,scene,sunDirection){
  // Draw after the solid objects, so only visible sky pixels pay for clouds.
  dome.renderOrder=1
  scene.add(dome)
- return time=>drift.value.set(time*.016,time*.007)
+ return (time,dim=0)=>{
+  drift.value.set(time*.016,time*.007)
+  gloom.value=dim
+ }
 }

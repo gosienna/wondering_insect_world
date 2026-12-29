@@ -1,5 +1,5 @@
 // World units are 2.5 cm. Landmarks stay on the same bark when relief recenters.
-function createOakLife(T,scene){
+function createOakLife(T,scene,trail){
  const V=T.Vector3,up=new V(0,1,0)
  let seed=197
  const random=()=>((seed=Math.imul(1664525,seed)+1013904223>>>0)/4294967296)
@@ -14,33 +14,31 @@ function createOakLife(T,scene){
   groups.get(key).matrices.push(cursor.matrix.clone())
  }
  const align=d=>new T.Quaternion().setFromUnitVectors(up,d.clone().normalize())
- function barkPoint(f,x,z,offset=0){return f.world(new V(x,f.ground(x,z)+offset,z))}
- function trunkFrame(height,turn=0){
-  const radial=OakSurface.rootCrest.p.clone().setY(0).normalize().applyAxisAngle(up,turn)
-  const trunk=OakSurface.paths[0]
-  const i=trunk.findIndex(p=>p[1]>=height)
-  const a=trunk[i-1],b=trunk[i],t=(height-a[1])/(b[1]-a[1])
-  const p=new V(a[0],height,a[2]).addScaledVector(radial,T.MathUtils.lerp(a[3],b[3],t))
-  return new OakSurface.Frame(p,up)
- }
- // Search around the trunk for bark with room for the camera, clear of the
- // seams where buttress roots join.
- function openTrunkFrame(height){
-  for(let i=0;i<36;i++){
-   const f=trunkFrame(height,(i%2?1:-1)*Math.ceil(i/2)*Math.PI/18)
-   if([-5.5,0,5.5].every(z=>[-3,0,3].every(x=>{
-    const p=f.world(new V(x,6,z))
-    return f.field(p.x,p.y,p.z)>4.6
-   })))return f
-  }
-  return trunkFrame(height)
- }
- const sap=openTrunkFrame(98),hollow=OakSurface.hollow.frame
- // Start on plain bark just below the hollow, facing it.
- const hollowApproach=new OakSurface.Frame(barkPoint(hollow,0,44),up)
+ const {barkPoint}=OakTrail,{sapFlow:sap,hollows,shelters}=trail,hollow=hollows[0]
  for(let j=0;j<35;j++){
   const z=(j-17)*.32,x=.35*Math.sin(z*.72)+.07*z
   stamp(ball,0xa65b20,barkPoint(sap,x,z,.06),[.23+.10*Math.cos(z),.11,.48],sap.q,.19)
+ }
+ // A projecting hollow knot with an open lip, dark inner walls and a recessed back.
+ const knotPos=[],knotColors=[],indices=[]
+ const rings=[[2.8,-2,0x47392c],[2.4,2.7,0x71553a],[1.85,3.2,0x967653],[1.62,2.7,0x463326],[1.35,.35,0x211a16],[.03,.24,0x130f0b]]
+ rings.forEach(([r,h,color],j)=>{
+  for(let k=0;k<24;k++){
+   const a=k*Math.PI/12,rr=r*(1+.075*Math.sin(3*a)+.04*Math.cos(7*a))
+   knotPos.push(rr*Math.cos(a),h+.15*Math.sin(3*a),rr*1.25*Math.sin(a))
+   new T.Color(color).toArray(knotColors,(j*24+k)*3)
+   if(j){const b=j*24+k,c=j*24+(k+1)%24;indices.push(b-24,c-24,b,b,c-24,c)}
+  }
+ })
+ const knot=new T.BufferGeometry()
+ knot.setAttribute('position',new T.Float32BufferAttribute(knotPos,3))
+ knot.setAttribute('color',new T.Float32BufferAttribute(knotColors,3));knot.setIndex(indices);knot.computeVertexNormals()
+ const knotMaterial=new T.MeshStandardMaterial({side:T.DoubleSide,vertexColors:true})
+ // The first shelter is the carved hollow, drawn by hollow.js.
+ for(const f of hollows.slice(1)){
+  const chamber=new T.Mesh(knot,knotMaterial)
+  chamber.position.copy(barkPoint(f,0,0));chamber.quaternion.copy(f.q)
+  chamber.castShadow=chamber.receiveShadow=true;scene.add(chamber)
  }
  for(const f of [OakSurface.rootCrest,sap,hollow]){
   for(let j=0;j<28;j++){
@@ -103,6 +101,97 @@ function createOakLife(T,scene){
   stamp(hillShape,0x829890,new V(9200*Math.cos(a),-400,9200*Math.sin(a)),
    [1400+800*random(),650+500*random(),1400+800*random()])
  }
+ // Water beads mark the slippery seeps, so they show even in deep shade.
+ // They come last to leave the random placement of the other scenery alone.
+ for(const s of OakSurface.seeps){
+  const side=new V(s.az,0,-s.ax)
+  for(let down=5;down<s.length-4;down+=8){
+   const at=new V(s.x+s.ax*(s.reach-30),s.top-down,s.z+s.az*(s.reach-30))
+   const f=new OakSurface.Frame(at,up)
+   for(let i=0;i<90;i++){
+    const p=barkPoint(f,(random()-.5)*2.2*s.width,(random()-.5)*8,.02)
+    if(OakSurface.wet(p.x,p.y,p.z)<.6)continue
+    const r=.05+.1*random()**2
+    stamp(ball,0xb9d8dc,p,[r,r*.6,r*1.3],f.q,.05)
+   }
+  }
+ }
+ // A film that follows the bark inside a patch, dips at the edge and ends there,
+ // since the coarser bark drawn from afar sits too low to hide the rest.
+ function film(patch,material,thickness){
+  const {frame:f,width,length}=patch,columns=44,rows=Math.round(columns*length/width),pos=[],index=[],depths=[]
+  for(let j=0;j<=rows;j++)for(let i=0;i<=columns;i++){
+   const x=(i/columns-.5)*2.5*width,z=(j/rows-.5)*2.5*length
+   const lump=.75+.25*Math.sin(x*2.3+1.4*Math.sin(z*1.1))*Math.sin(z*1.7+x)
+   const depth=Math.min(1,3*patch.at(barkPoint(f,x,z)))
+   pos.push(...barkPoint(f,x,z,thickness*lump*depth-.12*(1-depth)).toArray())
+   depths.push(depth)
+   const c=j*(columns+1)+i,d=c-columns-1
+   if(i&&j&&depths[c]+depths[c-1]+depths[d]+depths[d-1]>0){index.push(d-1,c-1,d,d,c-1,c)}
+  }
+  const g=new T.BufferGeometry()
+  g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setIndex(index);g.computeVertexNormals()
+  const m=new T.Mesh(g,material);m.receiveShadow=true;scene.add(m)
+ }
+ // Sticky sap shines amber.
+ const sapMaterial=new T.MeshStandardMaterial({color:0xc07018,roughness:.08,emissive:0x4a2203,emissiveIntensity:.5,transparent:true,opacity:.86,side:T.DoubleSide})
+ const deadWood=new T.MeshStandardMaterial({color:0x5e4530,roughness:1,side:T.DoubleSide})
+ for(const patch of trail.patches)if(patch.kind==='rot')film(patch,deadWood,.05);else if(patch.frame!==sap)film(patch,sapMaterial,.2)
+ // Rotten bark is pale and flaking, over dark wood that stays behind.
+ const flake=new T.CylinderGeometry(.75,.9,.16,5),flakeMaterial=new T.MeshStandardMaterial({roughness:1})
+ const rotten=trail.patches.filter(patch=>patch.kind==='rot').map(patch=>{
+  const {frame:f,width,length}=patch,count=620
+  const plates=new T.InstancedMesh(flake,flakeMaterial,count),rest=[]
+  for(let i=0;i<count;i++){
+   const a=random()*2*Math.PI,r=Math.sqrt(random()),x=r*Math.cos(a)*width,z=r*Math.sin(a)*length
+   const tilt=new T.Quaternion().setFromEuler(new T.Euler((random()-.5)*.5,random()*6,(random()-.5)*.5))
+   const q=f.q.clone().multiply(tilt),scale=new V(.14+.24*random(),.3+.4*random(),.2+.42*random())
+   rest.push({p:barkPoint(f,x,z,.08),q,scale,spin:random()*8-4,out:3+5*random()})
+   plates.setColorAt(i,new T.Color([0xb5a88e,0x94866f,0xc9c0aa][i%3]).multiplyScalar(.75+.4*random()))
+  }
+  plates.castShadow=plates.receiveShadow=true;plates.frustumCulled=false
+  scene.add(plates)
+  const pose=age=>{
+   rest.forEach(({p,q,scale,spin,out},i)=>{
+    cursor.position.copy(p).addScaledVector(f.n,out*age);cursor.position.y-=45*age*age
+    cursor.quaternion.copy(q);cursor.rotateX(spin*age);cursor.scale.copy(scale)
+    cursor.updateMatrix();plates.setMatrixAt(i,cursor.matrix)
+   })
+   plates.instanceMatrix.needsUpdate=true
+  }
+  pose(0)
+  return {patch,plates,pose,fell:null}
+ })
+ // Dew and acorns come and go, so each is its own small group.
+ const dewMaterial=new T.MeshStandardMaterial({color:0xbfe9f5,roughness:.03,emissive:0x3f7f95,emissiveIntensity:.55,transparent:true,opacity:.82})
+ const nutMaterial=new T.MeshStandardMaterial({color:0xa9843a,roughness:.4}),cupMaterial=new T.MeshStandardMaterial({color:0x5d4a30,roughness:.95})
+ const finds=trail.items.map(item=>{
+  const o=new T.Group(),f=item.frame
+  const add=(shape,material,x,y,z,...scale)=>{const m=new T.Mesh(shape,material);m.position.set(x,y,z);m.scale.set(...scale);m.castShadow=true;o.add(m);return m}
+  if(item.kind==='dew')for(const [x,z,r] of [[0,0,.62],[.8,.35,.36],[-.6,.6,.3],[.2,-.8,.26]])add(ball,dewMaterial,x,r*.75,z,r,r*.85,r)
+  else{
+   add(ball,nutMaterial,0,.6,.35,.62,.62,.95)
+   add(cap,cupMaterial,0,.6,-.2,.72,.8,.72).rotation.x=-Math.PI/2
+  }
+  o.position.copy(barkPoint(f,0,0));o.quaternion.copy(f.q);scene.add(o)
+  return {item,o}
+ })
+ function updateTrail(t){
+  for(const {item,o} of finds)o.visible=item.wait<=0
+  for(const r of rotten){
+   const {patch,plates}=r
+   if(patch.strength>0){
+    if(r.fell!==null){r.fell=null;r.pose(0)}
+    plates.visible=true
+    const shake=patch.strength<1?.05*(1.2-patch.strength):0
+    plates.position.set(shake*Math.sin(t*61),shake*Math.sin(t*47),shake*Math.sin(t*53))
+   }else{
+    r.fell??=t
+    plates.visible=t-r.fell<3
+    if(plates.visible)r.pose(t-r.fell)
+   }
+  }
+ }
  for(const {shape,color,roughness,matrices} of groups.values()){
   const m=new T.InstancedMesh(shape,new T.MeshStandardMaterial({color,roughness}),matrices.length)
   matrices.forEach((v,i)=>m.setMatrixAt(i,v));m.castShadow=m.receiveShadow=true;scene.add(m)
@@ -125,7 +214,8 @@ function createOakLife(T,scene){
   for(const sign of [-1,1]){const wing=new T.Mesh(wingGeo,feather);wing.scale.x=sign;o.add(wing)}
   scene.add(o);birds.push(o)
  }
- return {sap,hollow:hollowApproach,update(player,t){
+ return {sap,hollow:shelters[0].frame,update(player,t){
+  updateTrail(t)
   flies.forEach(({o,f,i})=>{
    o.visible=player.distanceToSquared(f.p)<2500
    if(o.visible){o.position.copy(f.world(new V(2*Math.sin(t*1.7+i),3+.55*Math.cos(t*2+i),2*Math.cos(t+i))))
@@ -138,9 +228,39 @@ function createOakLife(T,scene){
  }}
 }
 
+// Streaks fill a box that travels with the camera, while each keeps its own
+// place in the world as the camera moves.
+function createRain(T,scene){
+ const count=2600,start=[],end=[]
+ for(let i=0;i<count;i++){
+  const p=[Math.random(),Math.random(),Math.random()]
+  start.push(...p,...p);end.push(0,1)
+ }
+ const geometry=new T.BufferGeometry()
+ geometry.setAttribute('position',new T.Float32BufferAttribute(start,3))
+ geometry.setAttribute('end',new T.Float32BufferAttribute(end,1))
+ const uniforms={eye:{value:new T.Vector3()},time:{value:0},amount:{value:0}}
+ const rain=new T.LineSegments(geometry,new T.ShaderMaterial({uniforms,transparent:true,depthWrite:false,
+  vertexShader:`attribute float end;uniform vec3 eye;uniform float time;varying float fade;
+   void main(){
+    vec3 size=vec3(34.,40.,34.),fall=vec3(9.,-85.,4.);
+    vec3 p=mod(position*size+fall*time-eye,size)-size*.5;
+    fade=1.-smoothstep(9.,18.,length(p));
+    gl_Position=projectionMatrix*viewMatrix*vec4(eye+p-fall*end*.016,1.);
+   }`,
+  fragmentShader:`uniform float amount;varying float fade;
+   void main(){gl_FragColor=vec4(.78,.87,.93,.42*amount*fade);}`}))
+ rain.frustumCulled=false;rain.visible=false;scene.add(rain)
+ return (eye,time,amount)=>{
+  rain.visible=amount>.01
+  // Keep the numbers small enough for the shader. Every period wraps exactly.
+  uniforms.eye.value.copy(eye);uniforms.time.value=time%680;uniforms.amount.value=amount
+ }
+}
+
 // Quiet forest layers synthesized locally after a player gesture.
 function createForestSound(button){
- let context,master,wind,buzz,nextBird=0,enabled=true
+ let context,master,wind,buzz,rain,snap,nextBird=0,enabled=true
  function toggle(){
   enabled=!enabled
   button.textContent=enabled?'Sound on':'Sound off';button.setAttribute('aria-pressed',String(enabled))
@@ -160,18 +280,19 @@ function createForestSound(button){
    noise.buffer=buffer;noise.loop=true;filter.type='bandpass';filter.frequency.value=hz;filter.Q.value=q
    gain.gain.value=0;noise.connect(filter).connect(gain).connect(master);noise.start();return gain.gain
   }
-  wind=bed(1800,.65);buzz=bed(5100,9)
+  wind=bed(1800,.65);buzz=bed(5100,9);rain=bed(3400,.25);snap=bed(1500,1.2)
   context.resume().catch(()=>{})
  }
  window.addEventListener('pointerdown',start,{once:true})
  window.addEventListener('keydown',start,{once:true})
  document.addEventListener('visibilitychange',()=>{if(context)(document.hidden?context.suspend():context.resume()).catch(()=>{})})
- return (height,t)=>{
+ function layers(height,t,weather={rain:0,wind:.15}){
   if(!context||context.state!=='running'||!enabled)return
   const now=context.currentTime
-  wind.setTargetAtTime((.021+.058*height)*(.8+.2*Math.sin(t*.71)),now,.25)
-  buzz.setTargetAtTime(.03*(1-height)*(.5+.5*Math.sin(t*19))**3,now,.04)
-  if(now<nextBird)return
+  wind.setTargetAtTime((.021+.058*height)*(.8+.2*Math.sin(t*.71))*(.7+2.6*weather.wind),now,.25)
+  rain.setTargetAtTime(.16*weather.rain,now,.4)
+  buzz.setTargetAtTime(.03*(1-weather.rain)*(1-height)*(.5+.5*Math.sin(t*19))**3,now,.04)
+  if(now<nextBird||weather.rain>.3)return
   nextBird=now+4+Math.random()*6
   const hz=1500+Math.random()*800
   for(let i=0;i<3;i++){
@@ -183,6 +304,23 @@ function createForestSound(button){
    osc.onended=()=>{osc.disconnect();g.disconnect()}
   }
  }
+ // A dry crack from rotten bark, or two notes for a find.
+ layers.play=name=>{
+  if(!context||context.state!=='running'||!enabled)return
+  const now=context.currentTime
+  if(name==='crack'){
+   snap.cancelScheduledValues(now);snap.setValueAtTime(.7,now);snap.setTargetAtTime(0,now+.01,.025)
+   return
+  }
+  [660,990].forEach((hz,i)=>{
+   const at=now+i*.09,osc=context.createOscillator(),g=context.createGain()
+   osc.frequency.value=hz
+   g.gain.setValueAtTime(.0001,at);g.gain.exponentialRampToValueAtTime(.09,at+.02);g.gain.exponentialRampToValueAtTime(.0001,at+.3)
+   osc.connect(g).connect(master);osc.start(at);osc.stop(at+.32)
+   osc.onended=()=>{osc.disconnect();g.disconnect()}
+  })
+ }
+ return layers
 }
 
 // Only far pixels receive a small blur. Depth rejection keeps bark silhouettes sharp.

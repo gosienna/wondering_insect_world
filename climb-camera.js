@@ -23,10 +23,13 @@ class ClimbCamera{
  }
  // Unblocked share of the way from the beetle out to the camera.
  clear(surface,aim,offset){
-  const p=new THREE.Vector3(),steps=32
+  // Keep steps short when zoomed far out, but stride through open air.
+  const p=new THREE.Vector3(),length=offset.length(),steps=Math.max(32,Math.ceil(length/.2))
   for(let i=1;i<=steps;i++){
    p.copy(aim).addScaledVector(offset,i/steps)
    if(this.blocked(surface,p))return (i-1)/steps
+   const open=surface.field(p.x,p.y,p.z)-2.15
+   if(open>0)i+=Math.floor(.5*open*steps/length)
   }
   return 1
  }
@@ -75,6 +78,8 @@ class ClimbCamera{
   this.settled=true
  }
 }
+// Nearest and farthest zoom. Contact frames know the wood about 27 units around.
+ClimbCamera.zoom=[1.65,24]
 ClimbCamera.orbitFloor=.08
 ClimbCamera.lowest=-1.4
 ClimbCamera.highest=1.5

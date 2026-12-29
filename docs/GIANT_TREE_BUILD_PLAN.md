@@ -128,28 +128,4 @@ Use the phase 3 target of 550,000 visible triangles for the entire scene, includ
 
 ## 8. Build climbing gameplay after the environment is complete
 
-Start after the Phase 7 environment checks pass. Use the movement and traversal prototypes from Phases 2 and 5 to build the full climbing experience. Keep ordinary bark easy to climb and reward players for discovering routes, collecting dew and finding shelters.
-
-### P0 — Core climbing and camera
-
-- [x] Automatically grip climbable surfaces and move continuously from roots to trunk, across forks and onto branch undersides.
-- [x] Project camera direction onto the local surface for W. Use S to reverse, A/D to move sideways and E for a short sprint. Allow mouse orbit and scroll zoom.
-- [ ] Check each leg for reachable footholds. Keep at least three feet planted during normal tripod walking, reposition unstable feet and align the body with the surface.
-  - Three planted feet and body alignment are checked by `test-climb.cjs`. A step shortens to stay within reach, and a standing beetle steps back toward its rest pose. Feet do not search for another landing spot, because missed footholds are part of the maze design in phase 2.
-- [x] Smooth camera rotation across changes in slope. Allow a clear look down toward the forest floor without clipping through bark or flipping at overhangs.
-- [x] Verify that both beetles can climb from the roots to an upside-down branch and return without losing contact or control.
-  - `test-climb.cjs` makes this trip through a tight root crease, up the trunk, under the lowest bough and back. It steers around grooves too steep to cross. The upper fork between the four leaders is not on its route.
-
-### P1 — Grip, recovery and route choice
-
-- [ ] Give rough bark and fissures strong grip. Slow movement on moss and reduce traction on wet bark, smooth branches and leaves.
-- [ ] Hold Shift to brace with all six legs and improve recovery. Press Space to deliberately detach and drop.
-- [ ] After a slip, attempt to catch nearby bark or land on a lower branch. Let moss and leaves cushion falls. Return the player to the last discovered shelter after an unrecovered fall, using the tree base until the first shelter is found.
-- [ ] Create alternate routes across forks and fissures. Test a safe detour, a slippery shortcut and a deliberate drop to a lower branch.
-
-### P2 — Survival and environmental challenges
-
-- [ ] Add stamina costs for sprinting and prolonged bracing. Let players recover by resting or finding food and dew.
-- [ ] Make rain reduce bark traction and wind move exposed leaves. Signal changing conditions through sound and visible movement.
-- [ ] Add sticky sap and crumbling rotten bark. Give players visible warning and a way around each hazard.
-- [ ] Play through the full ascent with both beetles. Check that players can reach shelter and recover even when stamina runs out.
+The rules, controls, tuning values and remaining steps (P0–P2) are in the [gameplay guide](GAMEPLAY.md).

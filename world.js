@@ -52,14 +52,17 @@ const oak=createOakView(T,scene,()=>{
  sun.shadow.needsUpdate=true
  renderer.render(scene,camera)
 })
-const life=createOakLife(T,scene)
+const trail=new OakTrail(),weather=new Weather()
+const life=createOakLife(T,scene,trail)
+const drawRain=createRain(T,scene)
 const forestSound=createForestSound(document.getElementById('forest-sound'))
 const renderClimb=createClimbFocus(T,renderer)
 const updateMap=createTreeMap(OakSurface.paths)
 const rig=new T.Group();scene.add(rig)
 const view=document.getElementById('view')
 const beetleChoice=document.getElementById('beetle')
-let surface=OakSurface.base,walker,wide=true,az=-.39,elevation=.08,range=1
+const climb=new Climb({leaves:new LeafCover(oakFoliage.instances),shelters:trail.shelters,trail,weather})
+let wide=true,az=-.39,elevation=.08,range=1
 const {body:beetle, shell:stagShell, feelers, limbs} = createStag(T)
 rig.add(beetle)
 let unicorn
@@ -72,7 +75,7 @@ function changeBeetle() {
  beetle.visible = !useUnicorn
  document.getElementById('jaw-keys').hidden = useUnicorn
  if (unicorn) unicorn.visible = useUnicorn
- if (walker) walker = new Walker(walker.yaw, surface.ground, beetleChoice.value, walker.p)
+ if (climb.walker) climb.changeSpecies(beetleChoice.value)
  document.getElementById('beetle-name').textContent = beetleChoice.selectedOptions[0].textContent
 }
 beetleChoice.onchange = () => { changeBeetle(); beetleChoice.blur() }
@@ -89,16 +92,63 @@ dustGeo.setAttribute('position',new T.Float32BufferAttribute(Array.from({length:
 const dust=new T.Points(dustGeo,new T.PointsMaterial({size:.025,color:0xffefab}));rig.add(dust)
 const keys=new Set()
 let sprintTicks = 0
-let cameraYaw=0,pitch=.58,zoom=3.95,drag=false
+let dropping=false
+let pitch=.58,zoom=3.95,drag=false
 const follow=new ClimbCamera()
+const notice=document.getElementById('notice'),fade=document.getElementById('fade')
+const grip=document.getElementById('grip'),barkKind=document.getElementById('bark-kind')
+let noticeTimer,crackAt=0
+const stamina=document.getElementById('stamina')
+function announce(text){
+ notice.textContent=text;notice.classList.add('on')
+ clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>notice.classList.remove('on'),2200)
+}
+// Tell the player what the climbing rules just did.
+function react(event){
+ if(event==='slip')announce('Slipping! Hold Shift to catch the bark')
+ if(event==='catch')announce('Caught the bark')
+ if(event==='land'&&climb.fell>4)announce('Landed after '+(climb.fell/40).toFixed(1)+' m')
+ if(event==='wind')announce('The wind is rising. Rain is coming')
+ if(event==='rain')announce('Rain. The bark is getting slippery')
+ if(event==='dry')announce('The rain has passed')
+ if(event==='crack'){announce('Rotten bark! It is cracking');crackAt=0}
+ if(event==='crumble')announce('The rotten bark gave way')
+ if(event==='sap')announce('Sticky sap. Pull through or step around it')
+ if(event==='tired')announce('Out of stamina. Stand still to rest')
+ if(event==='dew'||event==='acorn'){announce(event==='dew'?'Drank some dew':'Ate an acorn');forestSound.play('find')}
+ if(event==='shelter')announce('Shelter found. '+climb.shelter.name)
+ if(event==='lost'){sprintTicks=0;fade.classList.add('on')}
+ if(event==='return'){
+  fade.classList.remove('on')
+  oak.reset(climb.frame.p);follow.reset(climb.frame)
+  announce('Back at the '+climb.shelter.name.toLowerCase())
+ }
+}
+function showGrip(){
+ const {under,footing,state,bracing}=climb
+ stamina.hidden=climb.stamina>.995
+ stamina.classList.toggle('low',climb.spent||climb.stamina<.2)
+ stamina.querySelector('small').textContent=climb.resting&&climb.stamina<.995?'Stamina · Resting':'Stamina'
+ stamina.querySelector('b').style.width=100*climb.stamina+'%'
+ grip.hidden=state!=='climb'||footing>.995&&!bracing&&under.wet<.2&&!under.patch&&under.damp<.2
+ if(grip.hidden)return
+ const kind=under.sap?'Sticky sap':under.rot?'Rotten bark':under.wet>.2||under.damp>.4?'Wet bark':under.smooth>.4?'Smooth branch':under.moss>.4?'Moss':'Rough bark'
+ barkKind.textContent=kind+(bracing?' · Braced':'')
+ grip.classList.toggle('low',footing<.45)
+ grip.querySelector('b').style.width=100*footing+'%'
+}
 function resetClimb(destination=OakSurface.base) {
  keys.clear();drag=false
  sprintTicks = 0
  oak.reset(destination.p)
- surface=destination
- walker = new Walker(0,surface.ground,beetleChoice.value)
- cameraYaw=0;pitch=.58;zoom=3.95
- follow.reset(surface)
+ dropping=false
+ climb.heading=0
+ climb.place(destination,beetleChoice.value)
+ climb.refresh()
+ climb.events.length=0
+ fade.classList.remove('on')
+ pitch=.58;zoom=3.95
+ follow.reset(climb.frame)
 }
 function setView(value){
  wide=value
@@ -110,6 +160,8 @@ function setView(value){
  scene.fog.color.setHex(0xb3d8f0)
  scene.fog.density=wide?.000105:.00017
  rig.visible=!wide
+ // The view of the whole oak pauses the climb in clear light.
+ if(wide){oak.soak.value=0;drawRain(camera.position,0,0)}
  contactSun.visible=!wide
  sun.intensity=wide?7.2:5.2
 }
@@ -118,7 +170,10 @@ view.onclick=()=>setView(!wide)
 const toggleTest=document.getElementById('toggleTest')
 const stops=document.getElementById('stops')
 const checkpoints=OakSurface.checkpoints()
-checkpoints.push({name:'Sap flow',frame:life.sap},{name:'Hollow',frame:life.hollow})
+const routes=Climb.routes()
+checkpoints.push({name:'Sap flow',frame:life.sap},{name:'Hollow',frame:life.hollow},
+ {name:'Wet shortcut',frame:routes.start},{name:'Drop ledge',frame:routes.ledge},
+ {name:'Rotten bark',frame:new OakSurface.Frame(OakTrail.barkPoint(trail.patches.find(p=>p.kind==='rot').frame,0,15),new T.Vector3(0,1,0))})
 function testMode(enabled){
  stops.hidden=!enabled
  toggleTest.setAttribute('aria-expanded',String(enabled))
@@ -133,13 +188,21 @@ document.getElementById('test').onpointerdown=e=>e.stopPropagation()
 toggleTest.onclick=()=>testMode(stops.hidden)
 checkpoints.forEach((stop,i)=>{
  const button=document.createElement('button')
- button.textContent=(i+1)+'　'+stop.name
+ button.textContent=(i+1)%10+'　'+stop.name
  const height=document.createElement('b')
  height.textContent=(stop.frame.p.y/40).toFixed(1)+' m'
  button.append(height)
  button.onclick=()=>jump(stop)
  stops.append(button)
 })
+// Bring the weather on without waiting for it.
+const rainButton=document.createElement('button')
+rainButton.textContent='Start or stop rain'
+rainButton.onclick=()=>{
+ const next=weather.phase==='rain'?'clear':'rain'
+ weather.start(next);react(next==='rain'?'rain':'dry');rainButton.blur()
+}
+stops.append(rainButton)
 resetClimb();setView(true)
 onkeydown=e=>{
  if(e.target===beetleChoice||e.metaKey||e.ctrlKey||e.altKey)return
@@ -147,8 +210,8 @@ onkeydown=e=>{
   if(!e.repeat)testMode(e.code==='KeyT'&&stops.hidden)
   return
  }
- if(!stops.hidden&&/^Digit[1-7]$/.test(e.code)){
-  const stop=checkpoints[Number(e.key)-1]
+ if(!stops.hidden&&/^Digit[0-9]$/.test(e.code)){
+  const stop=checkpoints[(Number(e.code.slice(5))+9)%10]
   if(stop&&!e.repeat)jump(stop)
   return
  }
@@ -157,50 +220,52 @@ onkeydown=e=>{
  if(wide && ['KeyW','KeyE','Enter'].includes(e.code))setView(false)
  keys.add(e.code)
  if(e.repeat)return
- if(e.code==='KeyE' && !sprintTicks && !keys.has('KeyS')) sprintTicks = 72
+ if(e.code==='KeyE' && !sprintTicks && !keys.has('KeyS') && !climb.spent) sprintTicks = 72
  if(e.code==='KeyS') sprintTicks = 0
  if(e.code==='KeyF')debug=!debug
- if(e.code==='Space')slow=!slow
+ if(e.code==='KeyV')slow=!slow
+ if(e.code==='Space'&&!wide)dropping=true
  if(e.code==='KeyR') resetClimb()
 }
 onkeyup=e=>keys.delete(e.code)
 onblur=()=>{keys.clear();drag=false;sprintTicks=0}
 onpointerdown=()=>drag=true;onpointerup=()=>drag=false
-onpointermove=e=>{if(drag&&wide){az-=e.movementX*.006;elevation=T.MathUtils.clamp(elevation+e.movementY*.005,-.12,1.35)}else if(drag){cameraYaw-=e.movementX*.006;pitch=T.MathUtils.clamp(pitch+e.movementY*.005,ClimbCamera.lowest,ClimbCamera.highest)}}
-onwheel=e=>wide?range=T.MathUtils.clamp(range*Math.exp(e.deltaY*.001),.32,2):zoom=T.MathUtils.clamp(zoom*Math.exp(e.deltaY*.001),1.65,6)
+onpointermove=e=>{if(drag&&wide){az-=e.movementX*.006;elevation=T.MathUtils.clamp(elevation+e.movementY*.005,-.12,1.35)}else if(drag){climb.heading-=e.movementX*.006;pitch=T.MathUtils.clamp(pitch+e.movementY*.005,ClimbCamera.lowest,ClimbCamera.highest)}}
+onwheel=e=>wide?range=T.MathUtils.clamp(range*Math.exp(e.deltaY*.001),.32,2):zoom=T.MathUtils.clamp(zoom*Math.exp(e.deltaY*.001),...ClimbCamera.zoom)
 const label=id=>document.getElementById(id)
 let prev=performance.now(),acc=0
+// How far wind and rain have dimmed the light, from 0 to 1.
+let gloom=0
+const rainFog=new T.Color(0x9fb0b4)
 function frame(now){
  const dt=Math.min(.06,(now-prev)/1000)*(slow?.22:1);prev=now;time+=dt;acc+=dt
- driftClouds(time)
+ driftClouds(time,wide?0:gloom)
  if(wide){
   acc=0
   life.update(camera.position,time);forestSound(.5,time)
-  oak.update(surface.p,true,dt)
+  oak.update(climb.frame.p,true,dt)
   const distance=range*3050*Math.max(1,1.33/camera.aspect)
   camera.position.set(Math.sin(az)*distance*Math.cos(elevation),1000+distance*Math.sin(elevation),Math.cos(az)*distance*Math.cos(elevation))
   camera.up.copy(up);camera.lookAt(0,1000,0)
   label('status').textContent=''
   oak.updateLeaves(camera.position,time);renderer.render(scene,camera);requestAnimationFrame(frame);return
  }
- const w=walker
  while(acc>=1/120){
-  const drive=keys.has('KeyW')-keys.has('KeyS')
-  const strafe=keys.has('KeyD')-keys.has('KeyA')
-  const step=1/120
-  w.look.lift=keys.has('ArrowUp')-keys.has('ArrowDown')
-  w.look.turn=keys.has('ArrowLeft')-keys.has('ArrowRight')
-  w.look.jaw=keys.has('KeyQ')-keys.has('KeyC')
-  // Two gait steps per tick double the pace while preserving foot contacts.
-  if(sprintTicks > 0 && !keys.has('KeyS')){
-   w.walkToward(step,cameraYaw,0,1,strafe)
-   w.walkToward(step,cameraYaw,0,1,strafe)
-   sprintTicks--
-  }else if(drive>0||!drive&&strafe)w.walkToward(step,cameraYaw,0,drive,strafe)
-  else w.tick(step,drive,0,strafe)
-  surface=surface.follow(w)
+  const {walker,state,heading}=climb
+  const step=1/120,sprint=sprintTicks>0&&!keys.has('KeyS')
+  walker.look.lift=keys.has('ArrowUp')-keys.has('ArrowDown')
+  walker.look.turn=keys.has('ArrowLeft')-keys.has('ArrowRight')
+  walker.look.jaw=keys.has('KeyQ')-keys.has('KeyC')
+  climb.tick(step,{drive:keys.has('KeyW')-keys.has('KeyS'),strafe:keys.has('KeyD')-keys.has('KeyA'),
+   sprint,brace:keys.has('ShiftLeft')||keys.has('ShiftRight'),drop:dropping})
+  dropping=false
+  if(sprint)sprintTicks--
+  // Landing changes what the heading is measured from. Turn the camera to match.
+  if(state==='air'&&climb.state==='climb')follow.q.multiply(new T.Quaternion().setFromAxisAngle(up,heading-climb.heading))
+  climb.events.splice(0).forEach(react)
   acc-=step
  }
+ const w=climb.walker,surface=climb.frame
  const body = beetle.visible ? beetle : unicorn
  body.position.copy(w.p);body.quaternion.copy(w.q)
  poseNeck(beetle.visible ? stagShell : unicorn, w.neckAngles)
@@ -220,14 +285,23 @@ function frame(now){
  const exposure=T.MathUtils.smoothstep(player.y/40,2,45)
  scene.fog.density=.00024-.00013*exposure
  scene.fog.color.setHex(0xb3d8f0).lerp(new T.Color(0xd2debd),1-exposure)
- sun.intensity=5+.8*exposure
- life.update(player,time);forestSound(exposure,time)
+ gloom=Math.max(weather.rain,.35*T.MathUtils.smoothstep(weather.wind,.3,.75))
+ scene.fog.density*=1+1.6*gloom
+ scene.fog.color.lerp(rainFog,.65*gloom)
+ sun.intensity=(5+.8*exposure)*(1-.4*gloom)
+ contactSun.intensity=.35*(1-.4*gloom)
+ oak.soak.value=weather.damp
+ const cracking=climb.state==='climb'&&climb.under.rot
+ if(cracking&&time>crackAt){forestSound.play('crack');crackAt=time+.12+.6*climb.under.patch.strength}
+ life.update(player,time);forestSound(exposure,time,weather)
  oak.update(player,false,dt)
  updateMap(player)
  contactSun.target.position.copy(player);contactSun.position.copy(player).addScaledVector(sunDirection,30)
- follow.update(camera,surface,player,w.bodyLift,{yaw:cameraYaw,pitch,zoom},dt)
+ follow.update(camera,surface,player,w.bodyLift,{yaw:climb.heading,pitch,zoom},dt)
+ drawRain(camera.position,time,weather.rain)
+ showGrip()
  label('hint').textContent='English oak　·　'+(player.y/40).toFixed(2)+' m'
  label('status').textContent=(sprintTicks?'Sprint　':'')+(slow?'0.22×　':'')+(debug?'Cyan · planted　 Amber · landing　 Out of reach · '+failures:'')
- oak.updateLeaves(camera.position,time);renderClimb(scene,camera,camera.position.distanceTo(player));requestAnimationFrame(frame)
+ oak.updateLeaves(camera.position,time,weather.wind);renderClimb(scene,camera,camera.position.distanceTo(player));requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)

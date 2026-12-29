@@ -59,23 +59,25 @@ function oakRelief(oak,center,step,level){
     const edge=fade((radius-.76)/.22)
     // Recess each outer shell under its finer neighbor, including a tapered rim.
     material.fill(0)
-    const relief=oak.grain(x,y,z,field.nearby,material)
+    const relief=oak.grain(x,y,z,field.nearby,material,[0,.1,.24][level])
     const offset=(relief-[0,.35,.73][level]-edge*[.76,1.1,1.35][level])/(Math.sqrt(dx*dx+dy*dy+dz*dz)||1)
     const id=point.length/3
     point.push(x+offset*dx,y+offset*dy,z+offset*dz)
     const lichen=oak.moss(x,y,z)*.62,profile=material[6]+.15,light=.53+.59*fade((profile-.12)/.65)
     const moss=[.13,.20,.056]
+    // Wet bark is darker, and glossier than the shader's usual range.
+    const wet=oak.wet(x,y,z)
     for(let channel=0;channel<3;channel++){
      const srgb=material[channel]
      const linear=srgb<=.04045?srgb/12.92:((srgb+.055)/1.055)**2.4
-     color.push(((1-lichen)*linear*1.45+lichen*moss[channel])*light)
+     color.push(((1-lichen)*linear*1.45+lichen*moss[channel])*light*(1-wet*[.72,.62,.5][channel]))
     }
     oak.limbPoint(x+offset*dx,y+offset*dy,z+offset*dz,field.nearby,limb)
     limbPos.push(limb[0],limb[1],limb[2],limb[3])
     // The shader also needs the relief, to tell furrows from ridge tops.
     limbAxis.push(limb[4],limb[5],limb[6],profile)
     limbSide.push(limb[7],limb[8],limb[9])
-    finish.push(material[3],material[4],material[5])
+    finish.push(material[3]*(1-wet)-1.35*wet,material[4],material[5])
     ids[b]=id
     for(let axis=0;axis<3;axis++){
      if((d[0]<0)===(d[1<<axis]<0))continue
@@ -92,7 +94,7 @@ function oakRelief(oak,center,step,level){
  return {position:new Float32Array(point),color:new Float32Array(color),finish:new Float32Array(finish),limbPos:new Float32Array(limbPos),limbAxis:new Float32Array(limbAxis),limbSide:new Float32Array(limbSide),index:new Uint32Array(faces)}
 }
 if(typeof importScripts==='function'){
- importScripts('vendor/three.min.js','assets/oak-paths.js?v=22','assets/oak-height.js?v=4','assets/hollow-shape.js?v=2','oak-surface.js?v=36')
+ importScripts('vendor/three.min.js','assets/oak-paths.js?v=22','assets/oak-height.js?v=4','assets/hollow-shape.js?v=2','oak-surface.js?v=42')
  onmessage=({data:{center,step,level}})=>{
   const mesh=oakRelief(OakSurface,center,step,level)
   // Keep normal generation for the wider patches off the render thread.
