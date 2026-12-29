@@ -9,16 +9,13 @@ function resize(){
  camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix()
 }
 onresize=resize;resize()
-scene.background=new T.Color(0xb4def1)
-new T.TextureLoader().load(summerSkyImage, sky=>{
- sky.mapping=T.EquirectangularReflectionMapping
- sky.colorSpace=T.SRGBColorSpace
- scene.background=sky
-})
-const sunDirection=new T.Vector3(.07,1,-.06).normalize()
-scene.fog=new T.FogExp2(0xc9e3eb,.00015)
-scene.add(new T.HemisphereLight(0xe4f2ff,0x82805b,.86))
-const sun=new T.DirectionalLight(0xffe5b3,3.1)
+scene.background=new T.Color(0x99cff5)
+// Low enough to light one side of the trunk and crown and shade the other.
+const sunDirection=new T.Vector3(.42,.8,.43).normalize()
+const driftClouds=createSky(T,scene,sunDirection)
+scene.fog=new T.FogExp2(0xb3d8f0,.00015)
+scene.add(new T.HemisphereLight(0xd3e8ff,0x82805b,.68))
+const sun=new T.DirectionalLight(0xffe5b3,4.4)
 sun.castShadow=true
 // Cache the mature oak's projection so leaves high above the beetle shade
 // the trunk and meadow in both views.
@@ -40,7 +37,7 @@ contactSun.shadow.mapSize.set(1024,1024)
 contactSun.shadow.normalBias=.012
 scene.add(contactSun,contactSun.target)
 scene.add(sun,sun.target)
-const rim=new T.DirectionalLight(0xc6e6ff,.5);rim.position.set(-3,2,-4);scene.add(rim)
+const rim=new T.DirectionalLight(0xc6e6ff,.35);rim.position.set(-3,2,-4);scene.add(rim)
 let seed=43
 function rand(){seed=seed*16807%2147483647;return seed/2147483647}
 const mat=(color,roughness=.62,metalness=0)=>new T.MeshStandardMaterial({color,roughness,metalness})
@@ -110,11 +107,11 @@ function setView(value){
  view.blur()
  camera.near=wide?5:.025;camera.far=wide?15000:12500
  camera.updateProjectionMatrix()
- scene.fog.color.setHex(0xc9e3eb)
+ scene.fog.color.setHex(0xb3d8f0)
  scene.fog.density=wide?.000105:.00017
  rig.visible=!wide
  contactSun.visible=!wide
- sun.intensity=wide?4.3:3.7
+ sun.intensity=wide?7.2:5.2
 }
 view.onpointerdown=e=>e.stopPropagation()
 view.onclick=()=>setView(!wide)
@@ -175,6 +172,7 @@ const label=id=>document.getElementById(id)
 let prev=performance.now(),acc=0
 function frame(now){
  const dt=Math.min(.06,(now-prev)/1000)*(slow?.22:1);prev=now;time+=dt;acc+=dt
+ driftClouds(time)
  if(wide){
   acc=0
   life.update(camera.position,time);forestSound(.5,time)
@@ -222,8 +220,8 @@ function frame(now){
  const player=surface.world(w.p)
  const exposure=T.MathUtils.smoothstep(player.y/40,2,45)
  scene.fog.density=.00024-.00013*exposure
- scene.fog.color.setHex(0xc9e3eb).lerp(new T.Color(0xd2debd),1-exposure)
- sun.intensity=3.5+.6*exposure
+ scene.fog.color.setHex(0xb3d8f0).lerp(new T.Color(0xd2debd),1-exposure)
+ sun.intensity=5+.8*exposure
  life.update(player,time);forestSound(exposure,time)
  oak.update(player,false,dt)
  updateMap(player)

@@ -369,7 +369,7 @@ function installOakLeaves(T,scene,drawSunShadow){
   x,y,z,cos:Math.cos(yaw),sin:Math.sin(yaw),batch:-1,
   matrix:new T.Matrix4().makeRotationY(yaw).setPosition(x,y,z)
  }))
- // The visible cards stand upright facing the camera, edge-on to the high sun.
+ // The visible cards change with the camera, but the sun shadow must not.
  // Draw the cached sun shadow from the overhead cards instead, once their
  // cutout texture has loaded, then discard this temporary copy.
  function castShade(){

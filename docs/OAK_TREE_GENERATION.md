@@ -66,9 +66,9 @@ The renderer picks the projection most closely facing the camera. Distance and a
 
 ### Sunlight and shade
 
-The sun stands about 85° above the horizon. `sunDirection` in [world.js](../world.js) sets the light, and [the sky script](../tools/summer_sky.py) paints the sun in the same place.
+The sun stands about 53° above the horizon. `sunDirection` in [world.js](../world.js) sets the light, and [sky.js](../sky.js) draws the sun in the same place, along with the blue sky and drifting clouds.
 
-Sunlight reaches bark and grass only through gaps in the leaves. About 7% of the ground is sunlit near the trunk and 26–38% farther out under the crown. Raise `LEAF_SPACING` or **Fork spacing**, or lower **Main branches**, to let in more. `sun.intensity` sets the brightness of the sunlit patches. The hemisphere, contact, and rim lights ignore the canopy, so they set how dark the shade is. A 4096-pixel shadow map, drawn once at load, keeps the edges of the patches crisp. That map uses the overhead leaf cards, because the visible cards stand upright and would be nearly edge-on to the sun. It is drawn when the leaf texture finishes loading, so the shade does not follow the breeze.
+Sunlight reaches bark and grass only through gaps in the leaves. Leaves leave roughly 35–50% of the ground under the crown sunlit, before branch shadows. Raise `LEAF_SPACING` or **Fork spacing**, or lower **Main branches**, to let in more. `sun.intensity` sets the brightness of the sunlit patches. The hemisphere, contact, and rim lights ignore the canopy, so they set how dark the shade is. A 4096-pixel shadow map, drawn once at load, keeps the edges of the patches crisp. That map uses the overhead leaf cards, because the visible cards turn with the camera and the shadow must not depend on the view. It is drawn when the leaf texture finishes loading, so the shade does not follow the breeze.
 
 ## 4. Edit and preview
 
